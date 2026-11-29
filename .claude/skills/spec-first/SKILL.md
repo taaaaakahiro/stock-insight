@@ -1,0 +1,1 @@
+../../../.devin/skills/spec-first/SKILL.md
