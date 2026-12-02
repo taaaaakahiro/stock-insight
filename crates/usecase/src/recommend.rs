@@ -98,14 +98,14 @@ pub struct Attempt<'a> {
     pub manual: bool,
 }
 
-pub const RULE_VERSION: &str = "graded-dividend-financial-v3";
+pub const RULE_VERSION: &str = "graded-dividend-financial-v4";
 
 /// AI（Workers AI）。ルールで絞った候補と暫定順位・評価・根拠を渡して、AI が選んで並べ替えた
 /// 銘柄ごとの理由の文章を受け取る。返答の並びが公開順位になる
 pub trait Recommender {
     fn model(&self) -> &str;
     fn prompt_version(&self) -> &str {
-        "explain-grade-financial-v3"
+        "explain-grade-financial-v4"
     }
     fn request(&self, picks: &[Explain]) -> String;
     /// 保存済みの入力を使い、解析に失敗しても応答本文を返す。
@@ -133,6 +133,7 @@ pub fn candidate_of(r: &StockRow, themed: bool) -> Candidate {
         pbr: r.pbr,
         dividend_cut: r.dividend_cut,
         consecutive_increases: r.consecutive_increases,
+        dividend_growth: r.dividend_growth,
         progressive_dividend: r.progressive_dividend,
         policy_upside: gap.as_ref().map(|g| g.upside),
         policy_floor_breach: gap.is_some_and(|g| g.level == PolicyLevel::Floor),
@@ -532,6 +533,7 @@ mod tests {
             payout_ratio: None,
             doe: None,
             consecutive_increases: None,
+            dividend_growth: None,
             operating_margin: None,
             no_loss_years: Some(true),
             profit_uptrend: None,

@@ -19,6 +19,7 @@ pub fn row_json(r: &StockRow) -> Value {
         "payout_ratio": r.payout_ratio,
         "doe": r.doe,
         "consecutive_increases": r.consecutive_increases,
+        "dividend_growth": r.dividend_growth,
         "operating_margin": r.operating_margin,
         "no_loss_years": r.no_loss_years,
         "profit_uptrend": r.profit_uptrend,

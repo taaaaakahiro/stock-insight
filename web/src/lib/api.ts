@@ -54,6 +54,8 @@ export type StockRow = {
   payout_ratio: number | null;
   doe: number | null;
   consecutive_increases: number | null;
+  /** 直近5期以内の年次1株配当の年平均増配率（CAGR）。実績が足りなければ null */
+  dividend_growth?: number | null;
   operating_margin: number | null;
   no_loss_years: boolean | null;
   profit_uptrend: boolean | null;

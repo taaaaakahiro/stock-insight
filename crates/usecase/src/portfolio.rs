@@ -269,6 +269,7 @@ mod tests {
             payout_ratio: Some(payout),
             doe: None,
             consecutive_increases: None,
+            dividend_growth: None,
             operating_margin: None,
             no_loss_years: None,
             profit_uptrend: None,

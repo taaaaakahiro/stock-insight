@@ -40,6 +40,8 @@ pub struct Candidate {
     pub policy_upside: Option<f64>,
     /// その乖離が「下限割れ」（会社が守ると言った線を下回っている）
     pub policy_floor_breach: bool,
+    /// 直近5期以内の年次1株配当の年平均増配率（CAGR）。実績が足りなければ None
+    pub dividend_growth: Option<f64>,
     /// 直近の四半期単独の営業利益の前年同期比、直近4四半期合計の営業利益の伸び、利益が一過性の疑い
     pub op_growth_q: Option<f64>,
     pub op_growth_ttm: Option<f64>,
@@ -168,8 +170,8 @@ impl Candidate {
     }
 }
 
-/// ルールで候補を絞り、順位をつける。評価の高い順、同じ評価なら注目テーマに当たる銘柄 → 下限割れ →
-/// 増配の余地の大きい順 → 条件を多く満たす順 → 利回りの高い順 → 銘柄コード順。
+/// ルールで候補を絞り、順位をつける。評価の高い順、同じ評価なら財務加点 → 注目テーマに当たる銘柄 → 下限割れ →
+/// 増配の余地の大きい順 → 年平均増配率の高い順 → 条件を多く満たす順 → 利回りの高い順 → 銘柄コード順。
 /// テーマは評価を変えない（流行りだけで強く推奨にはしない）が、同じ評価の中では先に出す
 pub fn select_candidates(rows: &[Candidate]) -> Vec<Candidate> {
     let mut out: Vec<Candidate> = rows.iter().filter(|c| c.is_eligible()).cloned().collect();
@@ -183,6 +185,11 @@ pub fn select_candidates(rows: &[Candidate]) -> Vec<Candidate> {
                 b.policy_upside
                     .unwrap_or(0.0)
                     .total_cmp(&a.policy_upside.unwrap_or(0.0))
+            })
+            .then_with(|| {
+                b.dividend_growth
+                    .unwrap_or(0.0)
+                    .total_cmp(&a.dividend_growth.unwrap_or(0.0))
             })
             .then_with(|| b.score().cmp(&a.score()))
             .then_with(|| {
@@ -630,6 +637,42 @@ mod tests {
         let picks = select_picks(&rows);
         assert_eq!(picks.len(), PICK_COUNT);
         assert_eq!(picks[0].grade(), Grade::Strong);
+    }
+
+    #[test]
+    fn dividend_growth_breaks_ties_after_policy_upside() {
+        // 同じ評価・同じ増配余地なら、年平均増配率の高いほうが先。不明（None）は 0 扱いで後ろ
+        let high = Candidate {
+            dividend_growth: Some(0.12),
+            consecutive_increases: Some(3),
+            ..solid("6001")
+        };
+        let unknown = Candidate {
+            dividend_growth: None,
+            consecutive_increases: Some(3),
+            ..solid("6002")
+        };
+        let low = Candidate {
+            dividend_growth: Some(0.02),
+            consecutive_increases: Some(3),
+            ..solid("6003")
+        };
+        let all = select_candidates(&[low, unknown, high]);
+        let codes: Vec<&str> = all.iter().map(|c| c.code.as_str()).collect();
+        assert_eq!(codes, vec!["6001", "6003", "6002"]);
+        // 増配余地は増配率より先に効く（余地があるが増配率不明 > 余地なしで増配率高い）
+        let upside_unknown = Candidate {
+            policy_upside: Some(0.1),
+            dividend_growth: None,
+            ..solid("6004")
+        };
+        let no_upside_high = Candidate {
+            dividend_growth: Some(0.3),
+            consecutive_increases: Some(3),
+            ..solid("6005")
+        };
+        let all = select_candidates(&[no_upside_high, upside_unknown]);
+        assert_eq!(all[0].code, "6004");
     }
 
     #[test]

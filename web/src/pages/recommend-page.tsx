@@ -157,6 +157,7 @@ const METRICS: { label: string; render: (r: Recommendation) => string }[] = [
   { label: "PER", render: (r) => times(r.per) },
   { label: "配当性向", render: (r) => pct(r.payout_ratio, 1) },
   { label: "連続増配", render: (r) => count(r.consecutive_increases) },
+  { label: "年平均増配率", render: (r) => pct(r.dividend_growth ?? null, 1) },
   { label: "営業利益率", render: (r) => pct(r.operating_margin, 1) },
 ];
 

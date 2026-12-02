@@ -20,6 +20,8 @@ pub struct Indicators {
     /// 簡易DOE = 1株配当 ÷ BPS
     pub doe: Option<f64>,
     pub consecutive_increases: Option<u32>,
+    /// 直近5期以内の年次1株配当の年平均増配率（CAGR。0.1 = 年10%増）。2期以上の実績があり最古の期が正のときだけ
+    pub dividend_growth: Option<f64>,
     pub operating_margin: Option<f64>,
     pub no_loss_years: Option<bool>,
     pub profit_uptrend: Option<bool>,
@@ -154,6 +156,20 @@ pub fn consecutive_increases(newest_first: &[f64]) -> u32 {
     newest_first.windows(2).take_while(|w| w[0] > w[1]).count() as u32
 }
 
+/// 年平均増配率（CAGR）。新しい順に並んだ年次DPSから、(最新/最古)^(1/(期数-1)) - 1。
+/// 2期以上あり最古の期が正のときだけ（無配の期からは率が計算できない）
+pub fn dividend_cagr(newest_first: &[f64]) -> Option<f64> {
+    let n = newest_first.len();
+    if n < 2 {
+        return None;
+    }
+    let (newest, oldest) = (newest_first[0], newest_first[n - 1]);
+    if oldest <= 0.0 || !newest.is_finite() || !oldest.is_finite() {
+        return None;
+    }
+    Some((newest / oldest).powf(1.0 / (n - 1) as f64) - 1.0)
+}
+
 /// 分割の調整で出る端数を同じ額とみなす幅（相対）
 const SAME_DIVIDEND_EPS: f64 = 1e-6;
 
@@ -280,6 +296,7 @@ pub fn compute(
         payout_ratio: ratio(dps, eps),
         doe: ratio(dps, bps),
         consecutive_increases: (dps_series.len() >= 2).then(|| consecutive_increases(&dps_series)),
+        dividend_growth: dividend_cagr(&dps_series[..dps_series.len().min(ANALYSIS_YEARS)]),
         operating_margin: latest.and_then(|y| ratio(y.operating_income, y.net_sales)),
         no_loss_years: (!incomes.is_empty())
             .then(|| incomes.iter().all(|&v| v > 0.0) && profit_series.iter().all(|&v| v > 0.0)),
@@ -383,6 +400,25 @@ mod tests {
         assert_eq!(annual_dividend_at(&divs, d("2025-05-09")), None);
         assert_eq!(annual_dividend_at(&divs, d("2025-12-31")), Some(40.0));
         assert_eq!(annual_dividend_at(&divs, d("2026-05-12")), Some(44.0));
+    }
+
+    #[test]
+    fn dividend_cagr_needs_two_positive_points() {
+        // 36 → 44円の2期なら年 +22.2%
+        assert!((dividend_cagr(&[44.0, 36.0]).unwrap() - (44.0 / 36.0 - 1.0)).abs() < 1e-12);
+        // 25 → 30 → 40円の3期なら √(40/25) - 1 ≈ 26.5%
+        assert!(
+            (dividend_cagr(&[40.0, 30.0, 25.0]).unwrap() - ((40.0_f64 / 25.0).sqrt() - 1.0)).abs()
+                < 1e-12
+        );
+        assert_eq!(dividend_cagr(&[30.0]), None, "1期だけ");
+        assert_eq!(dividend_cagr(&[]), None);
+        assert_eq!(dividend_cagr(&[30.0, 0.0]), None, "最古の期が無配");
+        assert_eq!(
+            dividend_cagr(&[30.0, 25.0]),
+            Some(30.0 / 25.0 - 1.0),
+            "減配でも率は出る"
+        );
     }
 
     #[test]
@@ -515,6 +551,8 @@ mod tests {
         assert!((ind.payout_ratio.unwrap() - 0.4).abs() < 1e-9);
         assert!((ind.doe.unwrap() - 44.0 / 1200.0).abs() < 1e-9);
         assert_eq!(ind.consecutive_increases, Some(2));
+        // 36 → 44円（3期）の年平均増配率は √(44/36) - 1
+        assert!((ind.dividend_growth.unwrap() - ((44.0_f64 / 36.0).sqrt() - 1.0)).abs() < 1e-9);
         assert_eq!(ind.no_loss_years, Some(true));
         assert_eq!(ind.profit_uptrend, Some(true));
         assert!((ind.operating_margin.unwrap() - 0.12).abs() < 1e-9);
