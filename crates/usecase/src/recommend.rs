@@ -98,14 +98,14 @@ pub struct Attempt<'a> {
     pub manual: bool,
 }
 
-pub const RULE_VERSION: &str = "graded-dividend-financial-v4";
+pub const RULE_VERSION: &str = "graded-dividend-financial-v5";
 
 /// AI（Workers AI）。ルールで絞った候補と暫定順位・評価・根拠を渡して、AI が選んで並べ替えた
 /// 銘柄ごとの理由の文章を受け取る。返答の並びが公開順位になる
 pub trait Recommender {
     fn model(&self) -> &str;
     fn prompt_version(&self) -> &str {
-        "explain-grade-financial-v4"
+        "explain-grade-financial-v5"
     }
     fn request(&self, picks: &[Explain]) -> String;
     /// 保存済みの入力を使い、解析に失敗しても応答本文を返す。
@@ -613,13 +613,14 @@ mod tests {
     #[test]
     fn saves_ten_picks_after_a_successful_batch() {
         let mut repo = fake(run("succeeded", NOW - 3600), 30);
-        // 5003 だけ方針の下限を割っていて業績も良い → 強く推奨で1位
+        // 5003 だけ方針の下限を割っていて業績も良く増配の実績もある → 強く推奨で1位
         let strong = &mut repo.rows[3];
         strong.doe = Some(0.028);
         strong.doe_floor = Some(0.035);
         strong.op_growth_q = Some(0.12);
         strong.op_growth_ttm = Some(0.08);
         strong.profit_one_off = Some(false);
+        strong.dividend_growth = Some(0.1);
         let ai = echo();
         let out = block_on(generate(&repo, &ai, NOW)).unwrap();
         assert_eq!(

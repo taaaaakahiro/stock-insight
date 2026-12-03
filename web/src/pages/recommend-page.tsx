@@ -80,19 +80,19 @@ const GRADES: Record<Grade, { stars: string; label: string; className: string; h
     stars: "★★★",
     label: "強く推奨",
     className: "bg-cheap/15 text-cheap",
-    hint: "増配の余地が大きく、業績もよく、割安",
+    hint: "年平均増配率5%以上で、増配の余地が大きく、業績もよく、割安",
   },
   recommend: {
     stars: "★★",
     label: "推奨",
     className: "bg-primary/10 text-primary",
-    hint: "業績がよく、増配の根拠がある",
+    hint: "年平均増配率5%以上で、業績がよく、増配の根拠がある",
   },
   watch: {
     stars: "★",
     label: "注目",
     className: "bg-muted text-muted-foreground",
-    hint: "割安で増配も期待できるが、確かめたい点がある",
+    hint: "増配の実績が基準に届かないか、確かめたい点がある",
   },
 };
 
@@ -332,6 +332,20 @@ export function RecommendPage({ canRegenerate }: { canRegenerate: boolean }) {
               </li>
             ))}
           </ul>
+          <details className="rounded-lg border bg-muted/30 p-3 text-xs">
+            <summary className="cursor-pointer font-medium">選定基準</summary>
+            <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">
+              <li>
+                対象は株式のみ。配当利回りが0より大きく8%未満で、バリュー株または「5年連続で配当があり通期赤字なし」の銘柄が候補。配当性向50%超・PBR1.5倍超・減配判定の銘柄は除く。
+              </li>
+              <li>
+                直近5期以内の年次配当の年平均増配率が5%以上で、増配の根拠（方針との乖離・2年以上の連続増配・累進配当）があり業績が明らかに悪くなければ「推奨」。さらに方針との乖離が大きく、業績の質がよく割安なら「強く推奨」。増配率が不明か5%未満なら「注目」どまり。
+              </li>
+              <li>
+                評価・財務状況・増配の余地・増配率などで上位20件を並べ、その中からAIが最大10件を選んで順位を付けている。
+              </li>
+            </ul>
+          </details>
           <ol className="flex flex-col gap-3">
             {day.rows.map((r) => (
               <Item key={r.code} r={r} />

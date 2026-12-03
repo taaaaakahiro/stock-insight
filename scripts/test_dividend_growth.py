@@ -27,6 +27,10 @@ Feature: 年平均増配率の保存とレコメンド候補への伝搬
     Given adapter-cf の一覧列（LIST_COLUMNS）
     When 候補クエリの列を確認する
     Then i.dividend_growth が含まれる
+  Scenario: 推奨・強く推奨には年平均増配率が必要
+    Given domain の3段階評価（grade）
+    When strong と recommend の条件を確認する
+    Then 両方に増配率の下限があり、実績不明や5%未満は注目どまりになる
 """
 import re
 import sqlite3
@@ -95,6 +99,19 @@ class DividendGrowth(unittest.TestCase):
         score = domain.index(".then_with(|| b.score().cmp(&a.score()))")
         self.assertLess(upside, growth)
         self.assertLess(growth, score)
+
+    def test_growth_is_required_for_recommend_and_strong(self):
+        src = (ROOT / "crates/domain/src/recommend.rs").read_text()
+        self.assertIn("RECOMMEND_GROWTH_MIN: f64 = 0.05", src)
+        # 推奨・強く推奨の両方に増配率の条件がある
+        grade = re.search(r"pub fn grade\(.*?\n    \}", src, re.S)
+        self.assertIsNotNone(grade)
+        self.assertEqual(grade.group(0).count("grows_enough()"), 2)
+        # 下限の判定は年平均増配率（不明なら不成立）
+        gate = re.search(r"pub fn grows_enough.*?\n    \}", src, re.S)
+        self.assertIsNotNone(gate)
+        self.assertIn("dividend_growth", gate.group(0))
+        self.assertIn("RECOMMEND_GROWTH_MIN", gate.group(0))
 
 
 if __name__ == "__main__":
