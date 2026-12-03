@@ -17,6 +17,9 @@ pub const MAX_YIELD: f64 = 0.08;
 pub const MAX_REASON_CHARS: usize = 200;
 /// 方針との乖離（増配の余地）がこれ以上なら「大きい」とみなし、強く推奨の材料にする（0.2 = 方針どおりなら配当 +20%）
 pub const STRONG_UPSIDE: f64 = 0.2;
+/// 推奨・強く推奨に必要な年平均増配率（0.05 = 年5%増）。暫定の絶対基準。増配実績が薄い銘柄は
+/// 方針との乖離や累進配当があっても「注目」どまりにする
+pub const RECOMMEND_GROWTH_MIN: f64 = 0.05;
 
 /// 候補の判定に使う指標（一覧の1行から必要な分だけ）。判定できない値は None
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -159,10 +162,16 @@ impl Candidate {
             || self.progressive_dividend == Some(true)
     }
 
+    /// 増配の実績: 年平均増配率が RECOMMEND_GROWTH_MIN 以上。実績が足りず計算できなければ不成立
+    pub fn grows_enough(&self) -> bool {
+        self.dividend_growth
+            .is_some_and(|g| g >= RECOMMEND_GROWTH_MIN)
+    }
+
     pub fn grade(&self) -> Grade {
-        if self.big_gap() && self.solid_earnings() && self.cheap() {
+        if self.big_gap() && self.solid_earnings() && self.cheap() && self.grows_enough() {
             Grade::Strong
-        } else if self.raise_basis() && self.fair_earnings() {
+        } else if self.raise_basis() && self.fair_earnings() && self.grows_enough() {
             Grade::Recommend
         } else {
             Grade::Watch
@@ -446,12 +455,13 @@ mod tests {
         assert!(!unknown.is_eligible(), "5年分の判定がなければ候補にしない");
     }
 
-    /// 業績の質を満たす候補（通期黒字・直近四半期 +10%・4四半期合計 +5%・一過性なし）
+    /// 業績の質と増配の実績を満たす候補（通期黒字・直近四半期 +10%・4四半期合計 +5%・一過性なし・年平均増配率 10%）
     fn solid(code: &str) -> Candidate {
         Candidate {
             op_growth_q: Some(0.1),
             op_growth_ttm: Some(0.05),
             profit_one_off: Some(false),
+            dividend_growth: Some(0.1),
             ..cand(code, Some(0.035), true, true, true)
         }
     }
@@ -502,6 +512,40 @@ mod tests {
             ..solid("2007")
         };
         assert_eq!(one_off.grade(), Grade::Watch);
+        // 乖離が大きく質も良くても、年平均増配率が5%未満または計算できなければ注目どまり
+        for (code, growth) in [("2101", None), ("2102", Some(0.0)), ("2103", Some(0.049))] {
+            let thin = Candidate {
+                policy_floor_breach: true,
+                policy_upside: Some(0.3),
+                consecutive_increases: Some(5),
+                progressive_dividend: Some(true),
+                dividend_growth: growth,
+                ..solid(code)
+            };
+            assert_eq!(
+                thin.grade(),
+                Grade::Watch,
+                "growth={growth:?} は推奨に足りない"
+            );
+        }
+        // 5%ちょうどで推奨の条件を満たす
+        let just = Candidate {
+            dividend_growth: Some(RECOMMEND_GROWTH_MIN),
+            consecutive_increases: Some(3),
+            ..solid("2104")
+        };
+        assert_eq!(just.grade(), Grade::Recommend);
+        // 乖離がなくても連続増配＋増配率で推奨（連続増配だけでは足りない）
+        let streak_only = Candidate {
+            consecutive_increases: Some(5),
+            dividend_growth: Some(0.02),
+            ..solid("2105")
+        };
+        assert_eq!(
+            streak_only.grade(),
+            Grade::Watch,
+            "連続増配でも増配率が低ければ注目"
+        );
         // 直近四半期が減益なら、5年の増益傾向があっても強く推奨にはしない。4四半期合計がプラスなら推奨
         let recent_down = Candidate {
             policy_floor_breach: true,
@@ -659,11 +703,15 @@ mod tests {
         };
         let all = select_candidates(&[low, unknown, high]);
         let codes: Vec<&str> = all.iter().map(|c| c.code.as_str()).collect();
+        // 増配率が基準（5%）に届くのは 6001 だけ。届かない 6003・6002 は注目どまりで、
+        // その中では値のあるほう（不明は 0 扱い）が先
         assert_eq!(codes, vec!["6001", "6003", "6002"]);
-        // 増配余地は増配率より先に効く（余地があるが増配率不明 > 余地なしで増配率高い）
-        let upside_unknown = Candidate {
+        assert_eq!(all[0].grade(), Grade::Recommend);
+        assert_eq!(all[1].grade(), Grade::Watch);
+        // 同じ評価の中では増配余地は増配率より先に効く（余地あり・増配率6% > 余地なし・増配率30%）
+        let upside_low = Candidate {
             policy_upside: Some(0.1),
-            dividend_growth: None,
+            dividend_growth: Some(0.06),
             ..solid("6004")
         };
         let no_upside_high = Candidate {
@@ -671,7 +719,7 @@ mod tests {
             consecutive_increases: Some(3),
             ..solid("6005")
         };
-        let all = select_candidates(&[no_upside_high, upside_unknown]);
+        let all = select_candidates(&[no_upside_high, upside_low]);
         assert_eq!(all[0].code, "6004");
     }
 
