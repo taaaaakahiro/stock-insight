@@ -26,6 +26,8 @@ pub struct StockRow {
     pub payout_ratio: Option<f64>,
     pub doe: Option<f64>,
     pub consecutive_increases: Option<i64>,
+    /// 直近5期以内の年次1株配当の年平均増配率（CAGR）。実績が足りなければ None
+    pub dividend_growth: Option<f64>,
     pub operating_margin: Option<f64>,
     pub no_loss_years: Option<bool>,
     pub profit_uptrend: Option<bool>,

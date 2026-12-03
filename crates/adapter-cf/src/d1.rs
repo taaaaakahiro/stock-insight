@@ -66,6 +66,8 @@ pub(crate) struct Row {
     payout_ratio: Option<f64>,
     doe: Option<f64>,
     consecutive_increases: Option<i64>,
+    #[serde(default)]
+    dividend_growth: Option<f64>,
     operating_margin: Option<f64>,
     no_loss_years: Option<i64>,
     profit_uptrend: Option<i64>,
@@ -171,6 +173,7 @@ impl From<Row> for StockRow {
             payout_ratio: r.payout_ratio,
             doe: r.doe,
             consecutive_increases: r.consecutive_increases,
+            dividend_growth: r.dividend_growth,
             operating_margin: r.operating_margin,
             no_loss_years: r.no_loss_years.map(|v| v != 0),
             profit_uptrend: r.profit_uptrend.map(|v| v != 0),

@@ -108,7 +108,7 @@ fn multi_row(
 const INDICATOR_COLUMNS: &str = "code, run_id, fetched_at, price, price_date, dividend_ttm, dividend_yield, \
      yield_percentile, pbr, per, payout_ratio, doe, consecutive_increases, operating_margin, no_loss_years, \
      profit_uptrend, valuation, fin_doc_id, fin_submitted, dividend_every_year, no_quarterly_loss, is_value, data_years, \
-     sales_growth, op_growth, dividend_basis, dividend_cut, dividend_total, dividend_special, dividend_commemorative, dividend_source, op_growth_q, net_growth_q, op_growth_ttm, profit_one_off";
+     sales_growth, op_growth, dividend_basis, dividend_cut, dividend_total, dividend_special, dividend_commemorative, dividend_source, op_growth_q, net_growth_q, op_growth_ttm, profit_one_off, dividend_growth";
 
 /// 一覧用の最新指標（1銘柄1行）を upsert する
 pub fn snapshots_stmts(snaps: &[Snapshot]) -> Vec<Stmt> {
@@ -156,17 +156,18 @@ pub fn snapshots_stmts(snaps: &[Snapshot]) -> Vec<Stmt> {
                 Val::opt_f(i.net_growth_q),
                 Val::opt_f(i.op_growth_ttm),
                 Val::opt_b(i.profit_one_off),
+                Val::opt_f(i.dividend_growth),
             ]
         })
         .collect();
     multi_row(
         &format!("INSERT INTO indicators_latest ({INDICATOR_COLUMNS})"),
-        35,
+        36,
         "ON CONFLICT(code) DO UPDATE SET run_id = excluded.run_id, fetched_at = excluded.fetched_at, \
          price = excluded.price, price_date = excluded.price_date, dividend_ttm = excluded.dividend_ttm, \
          dividend_yield = excluded.dividend_yield, yield_percentile = excluded.yield_percentile, pbr = excluded.pbr, \
          per = excluded.per, payout_ratio = excluded.payout_ratio, doe = excluded.doe, \
-         consecutive_increases = excluded.consecutive_increases, operating_margin = excluded.operating_margin, \
+         consecutive_increases = excluded.consecutive_increases, dividend_growth = excluded.dividend_growth, operating_margin = excluded.operating_margin, \
          no_loss_years = excluded.no_loss_years, profit_uptrend = excluded.profit_uptrend, \
          valuation = excluded.valuation, fin_doc_id = excluded.fin_doc_id, fin_submitted = excluded.fin_submitted, \
          dividend_every_year = excluded.dividend_every_year, no_quarterly_loss = excluded.no_quarterly_loss, \
@@ -643,6 +644,7 @@ mod tests {
                 payout_ratio: None,
                 doe: None,
                 consecutive_increases: None,
+                dividend_growth: None,
                 operating_margin: None,
                 no_loss_years: None,
                 profit_uptrend: None,

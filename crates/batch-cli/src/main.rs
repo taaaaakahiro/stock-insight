@@ -371,6 +371,14 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("../../../migrations/0018_recommendation_source.sql"),
     ),
     (
+        "0019_acquisition",
+        include_str!("../../../migrations/0019_acquisition.sql"),
+    ),
+    (
+        "0020_acquisition_close",
+        include_str!("../../../migrations/0020_acquisition_close.sql"),
+    ),
+    (
         "0021_recommendation_tracking",
         include_str!("../../../migrations/0021_recommendation_tracking.sql"),
     ),
@@ -397,6 +405,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
     (
         "0027_reit_scoring",
         include_str!("../../../migrations/0027_reit_scoring.sql"),
+    ),
+    (
+        "0028_dividend_growth",
+        include_str!("../../../migrations/0028_dividend_growth.sql"),
     ),
 ];
 

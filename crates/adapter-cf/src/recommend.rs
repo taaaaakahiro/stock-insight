@@ -17,7 +17,7 @@ pub use usecase::ai_config::TEXT_MODEL as MODEL;
 const SYSTEM_PROMPT: &str = "\
 あなたは日本株の配当投資を手伝うアシスタントです。\
 渡されるのは、ルールで選んで暫定順位と評価（強く推奨・推奨・注目）を付けた銘柄の一覧（JSON）です。\
-暫定順位と評価はルールの判定で、変えて構いません。一覧を比較して、増配の余地・業績の質・割安さから\
+暫定順位と評価はルールの判定で、変えて構いません。一覧を比較して、増配の余地・増配の実績（年平均増配率）・業績の質・割安さから\
 最もおすすめの銘柄を最大10件選び、おすすめの順に並べ替えて、各銘柄の理由を書いてください。\
 各銘柄には「良い点」（こちらで判定済みの、値つきの短い文）、「評価の決め手」（評価の根拠）、「注意」、\
 「配当方針の原文」（有価証券報告書の文）、「注目テーマ」（管理者が登録したテーマで、有報の事業の内容に当たったもの）がついています。\
@@ -84,6 +84,12 @@ fn good_points(r: &StockRow) -> Vec<String> {
         Some(1) => good.push("前期に増配した".into()),
         Some(n) if n > 1 => good.push(format!("{n}年連続で増配している")),
         _ => {}
+    }
+    if let Some(g) = r.dividend_growth.filter(|g| *g > 0.0) {
+        good.push(format!(
+            "配当が年平均 {} で増えている（直近5期以内の年次配当の実績）",
+            growth(g)
+        ));
     }
     if yes(r.progressive_dividend) {
         good.push("有報で累進配当を掲げている".into());
@@ -462,6 +468,7 @@ mod tests {
             payout_ratio: Some(0.3),
             doe: None,
             consecutive_increases: Some(3),
+            dividend_growth: None,
             operating_margin: Some(0.123),
             no_loss_years: Some(true),
             profit_uptrend: Some(true),
