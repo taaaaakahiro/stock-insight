@@ -98,6 +98,10 @@ export type StockRow = {
   op_growth_ttm: number | null;
   /** 利益が一過性の疑い（純利益の伸びが営業利益の伸びを大きく上回る、または直近の四半期だけ増益で4四半期の合計は減益） */
   profit_one_off: boolean | null;
+  /** 直近3か月の株価騰落率（マイナスは下落。比較する終値がなければ null） */
+  price_change_3m: number | null;
+  /** 直近1年の最高終値からの下落率（0以上で大きいほど下落） */
+  drop_from_high_1y: number | null;
   /** REIT の金利・稼働率（有報から。REIT 以外や未取り込みなら null）。比率は小数 */
   reit?: ReitListFields | null;
 };

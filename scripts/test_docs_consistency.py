@@ -27,10 +27,10 @@ def check(name, expected, actual):
 # 1. docs/10 の metric 一覧 == screening.rs Metric::key()
 screening = (ROOT / "crates/domain/src/screening.rs").read_text()
 key_block = screening.split("pub fn key(self)")[1].split("pub fn is_reit")[0]
-code_metrics = set(re.findall(r'=>\s*"([a-z_]+)",', key_block))
+code_metrics = set(re.findall(r'=>\s*"([a-z0-9_]+)",', key_block))
 api_doc = (ROOT / "docs/10_api.md").read_text()
 m = re.search(r"metricは(\d+)種類:\n\n([^。]+)。", api_doc)
-doc_metrics = set(re.findall(r"`([a-z_]+)`", m.group(2))) if m else set()
+doc_metrics = set(re.findall(r"`([a-z0-9_]+)`", m.group(2))) if m else set()
 check("10_api.md metric一覧", doc_metrics, code_metrics)
 if m and int(m.group(1)) != len(doc_metrics):
     failures.append(f"10_api.md: 「{m.group(1)}種類」と実数 {len(doc_metrics)} が不一致")

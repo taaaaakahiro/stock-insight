@@ -55,11 +55,13 @@
 | `order` | `asc` / `desc`。既定 `desc` |
 | `page` | 1〜1000、既定1。ページサイズは50固定 |
 
-metricは23種類:
+metricは25種類:
 
-`price`, `dividend_ttm`, `dividend_yield`, `yield_percentile`, `pbr`, `per`, `payout_ratio`, `doe`, `consecutive_increases`, `operating_margin`, `sales_growth`, `op_growth`, `floating_ratio`, `unknown_ratio`, `reprice_ratio`, `reprice_max_ratio`, `avg_rate`, `occupancy`, `nav_multiple`, `doe_floor`, `doe_margin`, `op_growth_q`, `op_growth_ttm`。
+`price`, `dividend_ttm`, `dividend_yield`, `yield_percentile`, `pbr`, `per`, `payout_ratio`, `doe`, `consecutive_increases`, `operating_margin`, `sales_growth`, `op_growth`, `floating_ratio`, `unknown_ratio`, `reprice_ratio`, `reprice_max_ratio`, `avg_rate`, `occupancy`, `nav_multiple`, `doe_floor`, `doe_margin`, `op_growth_q`, `op_growth_ttm`, `price_change_3m`, `drop_from_high_1y`。
 
 `dividend_ttm` は検索キーで、応答では採用配当を `dividend` として返す。条件間はAND、同一分類の複数選択はOR。NULLは数値範囲に一致せず、並べ替えでは末尾、同順位はコード昇順。未定義のクエリキーに独自の効果を期待しない。
+
+業績が悪くないのに売られすぎた大型株は、`size=large` に下落の条件と業績の条件を組み合わせて探す。例: `drop_from_high_1y_min=0.2`（1年高値から20%以上下落）か `price_change_3m_max=-0.1`（3か月で10%以上下落）に、`op_growth_q_min=0`（直近四半期が営業増益）や `no_quarterly_loss=1`（四半期赤字なし）を足し、`sort=drop_from_high_1y&order=desc` で並べる。
 
 J-REIT の `dividend` は1口当たりの年額（12か月分の会社予想を合計し、そろわなければ確定実績12か月分）。`dividend_basis` で予想（`forecast`）と実績（`actual`）を区別する。
 
@@ -70,7 +72,7 @@ J-REIT の `dividend` は1口当たりの年額（12か月分の会社予想を�
 | グループ | フィールド |
 |---|---|
 | 銘柄 | `code, name, kind, market, sector33, size_class` |
-| 株価・配当 | `price, price_date, dividend, dividend_basis, dividend_yield, yield_percentile` |
+| 株価・配当 | `price, price_date, dividend, dividend_basis, dividend_yield, yield_percentile, price_change_3m, drop_from_high_1y` |
 | 指標 | `pbr, per, payout_ratio, doe, consecutive_increases, operating_margin, sales_growth, op_growth` |
 | 判定 | `no_loss_years, profit_uptrend, valuation, dividend_every_year, no_quarterly_loss, is_value, dividend_cut` |
 | 方針 | `progressive_dividend, no_dividend_cut, doe_floor, doe_goal, doe_forecast, payout_floor, payout_goal, payout_forecast, policy_gap` |

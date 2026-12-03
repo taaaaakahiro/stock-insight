@@ -410,6 +410,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0028_dividend_growth",
         include_str!("../../../migrations/0028_dividend_growth.sql"),
     ),
+    (
+        "0029_price_change",
+        include_str!("../../../migrations/0029_price_change.sql"),
+    ),
 ];
 
 async fn sync_master(args: Args) -> Result<(), String> {

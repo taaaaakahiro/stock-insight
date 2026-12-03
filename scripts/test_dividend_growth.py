@@ -70,11 +70,12 @@ class DividendGrowth(unittest.TestCase):
         src = flatten((ROOT / "crates/adapter-batch/src/sql.rs").read_text())
         literals = re.findall(r'"((?:[^"\\]|\\.)*)"', src, re.S)
         columns = next(s for s in literals if s.startswith("code, run_id, fetched_at"))
-        self.assertIn("dividend_growth", columns.split(", "))
+        names = [c.strip() for c in columns.split(",")]
+        self.assertIn("dividend_growth", names)
         upsert = next(s for s in literals if s.startswith("ON CONFLICT(code) DO UPDATE"))
         self.assertIn("dividend_growth = excluded.dividend_growth", upsert)
-        # 列数と multi_row の分割基数（36列）が一致していること
-        self.assertEqual(len(columns.split(", ")), 36)
+        # 列数と multi_row の分割基数（38列）が一致していること
+        self.assertEqual(len(names), 38)
 
     def test_cagr_uses_period_end_dates(self):
         src = (ROOT / "crates/domain/src/indicators.rs").read_text()

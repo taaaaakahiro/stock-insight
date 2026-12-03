@@ -69,6 +69,9 @@ pub struct StockRow {
     pub net_growth_q: Option<f64>,
     pub op_growth_ttm: Option<f64>,
     pub profit_one_off: Option<bool>,
+    /// 直近3か月の株価騰落率、直近1年の最高終値からの下落率（0以上）
+    pub price_change_3m: Option<f64>,
+    pub drop_from_high_1y: Option<f64>,
     /// REIT の金利・稼働率（reit_profile。REIT 以外や未取り込みなら None）
     pub reit: Option<ReitListFields>,
 }

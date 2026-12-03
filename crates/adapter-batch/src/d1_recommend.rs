@@ -97,6 +97,10 @@ pub struct Row {
     net_growth_q: Option<f64>,
     op_growth_ttm: Option<f64>,
     profit_one_off: Option<i64>,
+    #[serde(default)]
+    price_change_3m: Option<f64>,
+    #[serde(default)]
+    drop_from_high_1y: Option<f64>,
 }
 
 /// adapter-cf::d1 の From<Row> と同じ変換（reit 列は候補クエリにないので None）。
@@ -173,6 +177,8 @@ pub fn to_stock_row(r: Row) -> StockRow {
         net_growth_q: r.net_growth_q,
         op_growth_ttm: r.op_growth_ttm,
         profit_one_off: r.profit_one_off.map(|v| v != 0),
+        price_change_3m: r.price_change_3m,
+        drop_from_high_1y: r.drop_from_high_1y,
         reit: None,
     }
 }

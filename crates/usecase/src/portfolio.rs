@@ -299,6 +299,8 @@ mod tests {
             net_growth_q: None,
             op_growth_ttm: None,
             profit_one_off: None,
+            price_change_3m: None,
+            drop_from_high_1y: None,
             reit: None,
         }
     }

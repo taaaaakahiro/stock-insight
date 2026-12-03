@@ -42,7 +42,14 @@ type Load =
   | { state: "error"; message: string };
 
 // 小さいほうが割安・好ましい列。初めてクリックしたときは小さい順に並べる
-const ASCENDING_FIRST = new Set<Filters["sort"]>(["code", "price", "pbr", "per", "payout_ratio"]);
+const ASCENDING_FIRST = new Set<Filters["sort"]>([
+  "code",
+  "price",
+  "pbr",
+  "per",
+  "payout_ratio",
+  "price_change_3m",
+]);
 const firstOrder = (key: Filters["sort"]): Filters["order"] =>
   ASCENDING_FIRST.has(key) ? "asc" : "desc";
 
