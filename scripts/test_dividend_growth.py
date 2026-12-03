@@ -93,13 +93,15 @@ class DividendGrowth(unittest.TestCase):
     def test_candidate_query_reads_the_column(self):
         src = flatten((ROOT / "crates/adapter-cf/src/query.rs").read_text())
         self.assertIn("i.dividend_growth", src)
-        # ソートキーに増配率があること（増配余地の後）
+        # ソートキーで増配率が財務加点の前にあること（同じ評価内では増配率が先に効く）
         domain = (ROOT / "crates/domain/src/recommend.rs").read_text()
-        upside = domain.index("policy_upside\n                    .unwrap_or(0.0)")
         growth = domain.index("dividend_growth\n                    .unwrap_or(0.0)")
+        quality = domain.index("b.quality_score.cmp(&a.quality_score)")
+        upside = domain.index("policy_upside\n                    .unwrap_or(0.0)")
         score = domain.index(".then_with(|| b.score().cmp(&a.score()))")
-        self.assertLess(upside, growth)
-        self.assertLess(growth, score)
+        self.assertLess(growth, quality)
+        self.assertLess(quality, upside)
+        self.assertLess(upside, score)
 
     def test_growth_is_required_for_recommend_and_strong(self):
         src = (ROOT / "crates/domain/src/recommend.rs").read_text()
