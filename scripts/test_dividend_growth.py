@@ -3,14 +3,26 @@
 Usage: python3 scripts/test_dividend_growth.py
 
 Feature: 年平均増配率の保存とレコメンド候補への伝搬
-  Scenario: マイグレーションで列が追加される
-    Given すべてのマイグレーションを順に適用したデータベース
+  Scenario: CLIに登録されたマイグレーションで列が追加される
+    Given batch-cli の MIGRATIONS に登録されたSQLだけを順に適用したデータベース
     When indicators_latest の定義を確認する
     Then dividend_growth 列（REAL）が存在する
+  Scenario: migrations 配下のSQLはすべて MIGRATIONS に登録される
+    Given migrations ディレクトリの *.sql 一覧
+    When batch-cli の MIGRATIONS 登録名を確認する
+    Then すべてのファイルが登録されている
   Scenario: バッチの保存SQLが列と値を一致させる
     Given adapter-batch の指標 upsert SQL
     When 列名一覧と upsert の更新列を確認する
     Then dividend_growth が INSERT 列と ON CONFLICT 更新列の両方に含まれる
+  Scenario: 年平均増配率は期末日の実経過年数で計算する
+    Given domain の dividend_cagr
+    When シグネチャと計算を確認する
+    Then （期末日, DPS）のペアを受け取り期末日の差を経過年数に使う
+  Scenario: 半期決算のREITでは年平均増配率を計算しない
+    Given domain の compute
+    When reit_distributions がある入力を確認する
+    Then dividend_growth は None になる
   Scenario: レコメンド候補の読み出しに増配率が含まれる
     Given adapter-cf の一覧列（LIST_COLUMNS）
     When 候補クエリの列を確認する
@@ -29,15 +41,26 @@ def flatten(source):
     return source.replace("\\\n", "")
 
 
+def registered_migrations():
+    # batch-cli の migrate が適用するのは MIGRATIONS に登録されたSQLだけ
+    src = (ROOT / "crates/batch-cli/src/main.rs").read_text()
+    return re.findall(r'include_str!\("../../../migrations/([^"]+)"\)', src)
+
+
 class DividendGrowth(unittest.TestCase):
-    def test_migration_adds_the_column(self):
+    def test_cli_migrations_add_the_column(self):
         db = sqlite3.connect(":memory:")
-        for path in sorted((ROOT / "migrations").glob("*.sql")):
-            db.executescript(path.read_text())
+        for name in registered_migrations():
+            db.executescript((ROOT / "migrations" / name).read_text())
         cols = db.execute(
             "SELECT name, type FROM pragma_table_info('indicators_latest')"
         ).fetchall()
         self.assertIn(("dividend_growth", "REAL"), cols)
+
+    def test_all_migration_files_are_registered(self):
+        files = {p.name for p in (ROOT / "migrations").glob("*.sql")}
+        registered = set(registered_migrations())
+        self.assertEqual(files - registered, set(), "MIGRATIONS 未登録のSQLがある")
 
     def test_batch_sql_writes_and_updates_the_column(self):
         src = flatten((ROOT / "crates/adapter-batch/src/sql.rs").read_text())
@@ -48,6 +71,19 @@ class DividendGrowth(unittest.TestCase):
         self.assertIn("dividend_growth = excluded.dividend_growth", upsert)
         # 列数と multi_row の分割基数（36列）が一致していること
         self.assertEqual(len(columns.split(", ")), 36)
+
+    def test_cagr_uses_period_end_dates(self):
+        src = (ROOT / "crates/domain/src/indicators.rs").read_text()
+        m = re.search(r"pub fn dividend_cagr.*?\n}", src, re.S)
+        self.assertIsNotNone(m)
+        self.assertIn("newest_first: &[(Date, f64)]", m.group(0))
+        self.assertIn("to_days()", m.group(0))
+
+    def test_reit_has_no_annual_dividend_growth(self):
+        src = (ROOT / "crates/domain/src/indicators.rs").read_text()
+        i = src.index("dividend_growth: market")
+        self.assertIn("reit_distributions", src[i : i + 400])
+        self.assertIn("is_none()", src[i : i + 400])
 
     def test_candidate_query_reads_the_column(self):
         src = flatten((ROOT / "crates/adapter-cf/src/query.rs").read_text())

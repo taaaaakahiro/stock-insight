@@ -20,7 +20,8 @@ pub struct Indicators {
     /// 簡易DOE = 1株配当 ÷ BPS
     pub doe: Option<f64>,
     pub consecutive_increases: Option<u32>,
-    /// 直近5期以内の年次1株配当の年平均増配率（CAGR。0.1 = 年10%増）。2期以上の実績があり最古の期が正のときだけ
+    /// 直近5期以内の年次1株配当の年平均増配率（CAGR。0.1 = 年10%増）。経過年数は期末日の差から求め、
+    /// 2期以上の実績があり最古の期が正のときだけ。半期決算のREITは None
     pub dividend_growth: Option<f64>,
     pub operating_margin: Option<f64>,
     pub no_loss_years: Option<bool>,
@@ -156,18 +157,24 @@ pub fn consecutive_increases(newest_first: &[f64]) -> u32 {
     newest_first.windows(2).take_while(|w| w[0] > w[1]).count() as u32
 }
 
-/// 年平均増配率（CAGR）。新しい順に並んだ年次DPSから、(最新/最古)^(1/(期数-1)) - 1。
+/// 年平均増配率（CAGR）。(期末日, 年次DPS) を新しい順に並べた列から、
+/// 最古と最新の期末日の差を経過年数として (最新/最古)^(1/経過年数) - 1。
 /// 2期以上あり最古の期が正のときだけ（無配の期からは率が計算できない）
-pub fn dividend_cagr(newest_first: &[f64]) -> Option<f64> {
+pub fn dividend_cagr(newest_first: &[(Date, f64)]) -> Option<f64> {
     let n = newest_first.len();
     if n < 2 {
         return None;
     }
-    let (newest, oldest) = (newest_first[0], newest_first[n - 1]);
+    let ((newest_end, newest), (oldest_end, oldest)) = (newest_first[0], newest_first[n - 1]);
     if oldest <= 0.0 || !newest.is_finite() || !oldest.is_finite() {
         return None;
     }
-    Some((newest / oldest).powf(1.0 / (n - 1) as f64) - 1.0)
+    // 四半期単位に丸めて、うるう年や期末日のずれの端数を吸収する
+    let years = ((newest_end.to_days() - oldest_end.to_days()) as f64 / 365.25 * 4.0).round() / 4.0;
+    if years <= 0.0 {
+        return None;
+    }
+    Some((newest / oldest).powf(1.0 / years) - 1.0)
 }
 
 /// 分割の調整で出る端数を同じ額とみなす幅（相対）
@@ -251,6 +258,11 @@ pub fn compute(
     let dps = latest.and_then(|y| y.dps);
 
     let dps_series: Vec<f64> = years.iter().map_while(|y| y.dps).collect();
+    let dps_dated: Vec<(Date, f64)> = years
+        .iter()
+        .map_while(|y| y.period_end.zip(y.dps))
+        .take(ANALYSIS_YEARS)
+        .collect();
     let profit_series: Vec<f64> = years
         .iter()
         .map_while(|y| y.operating_income.or(y.ordinary_income))
@@ -296,7 +308,12 @@ pub fn compute(
         payout_ratio: ratio(dps, eps),
         doe: ratio(dps, bps),
         consecutive_increases: (dps_series.len() >= 2).then(|| consecutive_increases(&dps_series)),
-        dividend_growth: dividend_cagr(&dps_series[..dps_series.len().min(ANALYSIS_YEARS)]),
+        // REITのDPS欄には半期分の分配金が入るため、年次の増配率は株式だけで計算する
+        dividend_growth: market
+            .reit_distributions
+            .is_none()
+            .then(|| dividend_cagr(&dps_dated))
+            .flatten(),
         operating_margin: latest.and_then(|y| ratio(y.operating_income, y.net_sales)),
         no_loss_years: (!incomes.is_empty())
             .then(|| incomes.iter().all(|&v| v > 0.0) && profit_series.iter().all(|&v| v > 0.0)),
@@ -403,19 +420,43 @@ mod tests {
     }
 
     #[test]
-    fn dividend_cagr_needs_two_positive_points() {
-        // 36 → 44円の2期なら年 +22.2%
-        assert!((dividend_cagr(&[44.0, 36.0]).unwrap() - (44.0 / 36.0 - 1.0)).abs() < 1e-12);
-        // 25 → 30 → 40円の3期なら √(40/25) - 1 ≈ 26.5%
+    fn dividend_cagr_uses_actual_elapsed_years() {
+        let p = |end: &str, dps: f64| (d(end), dps);
+        // 36 → 44円で期末日の差が1年なら年 +22.2%
         assert!(
-            (dividend_cagr(&[40.0, 30.0, 25.0]).unwrap() - ((40.0_f64 / 25.0).sqrt() - 1.0)).abs()
+            (dividend_cagr(&[p("2026-03-31", 44.0), p("2025-03-31", 36.0)]).unwrap()
+                - (44.0 / 36.0 - 1.0))
+                .abs()
                 < 1e-12
         );
-        assert_eq!(dividend_cagr(&[30.0]), None, "1期だけ");
+        // 25 → 30 → 40円の3期（2年）なら √(40/25) - 1 ≈ 26.5%
+        assert!(
+            (dividend_cagr(&[
+                p("2026-03-31", 40.0),
+                p("2025-03-31", 30.0),
+                p("2024-03-31", 25.0),
+            ])
+            .unwrap()
+                - ((40.0_f64 / 25.0).sqrt() - 1.0))
+                .abs()
+                < 1e-12
+        );
+        // 2025年3月期の行がなくても、期末日の差の2年で年率化する
+        assert!(
+            (dividend_cagr(&[p("2026-03-31", 121.0), p("2024-03-31", 100.0)]).unwrap()
+                - ((121.0_f64 / 100.0).sqrt() - 1.0))
+                .abs()
+                < 1e-9
+        );
+        assert_eq!(dividend_cagr(&[p("2026-03-31", 30.0)]), None, "1期だけ");
         assert_eq!(dividend_cagr(&[]), None);
-        assert_eq!(dividend_cagr(&[30.0, 0.0]), None, "最古の期が無配");
         assert_eq!(
-            dividend_cagr(&[30.0, 25.0]),
+            dividend_cagr(&[p("2026-03-31", 30.0), p("2025-03-31", 0.0)]),
+            None,
+            "最古の期が無配"
+        );
+        assert_eq!(
+            dividend_cagr(&[p("2026-03-31", 30.0), p("2025-03-31", 25.0)]),
             Some(30.0 / 25.0 - 1.0),
             "減配でも率は出る"
         );
@@ -517,6 +558,7 @@ mod tests {
             submitted: Some(d("2026-06-20")),
             years: vec![
                 AnnualFinancial {
+                    period_end: Some(d("2026-03-31")),
                     net_sales: Some(1000.0),
                     operating_income: Some(120.0),
                     net_income: Some(80.0),
@@ -526,6 +568,7 @@ mod tests {
                     ..Default::default()
                 },
                 AnnualFinancial {
+                    period_end: Some(d("2025-03-31")),
                     net_sales: Some(950.0),
                     operating_income: Some(110.0),
                     net_income: Some(70.0),
@@ -535,6 +578,7 @@ mod tests {
                     ..Default::default()
                 },
                 AnnualFinancial {
+                    period_end: Some(d("2024-03-31")),
                     net_sales: Some(900.0),
                     operating_income: Some(100.0),
                     net_income: Some(60.0),
@@ -574,5 +618,36 @@ mod tests {
             compute(&MarketData::default(), None, &[]),
             Err(IndicatorError::NoPrice)
         );
+    }
+
+    #[test]
+    fn reit_dividend_growth_is_none() {
+        // REITのDPS欄は半期分の分配金。年次の増配率としては返さない
+        let market = MarketData {
+            bars: vec![PriceBar {
+                date: d("2026-06-01"),
+                close: 1000.0,
+            }],
+            reit_distributions: Some(Default::default()),
+            ..Default::default()
+        };
+        let fin = FinancialData {
+            doc_id: "S100REIT".into(),
+            years: vec![
+                AnnualFinancial {
+                    period_end: Some(d("2026-05-31")),
+                    dps: Some(2750.0),
+                    ..Default::default()
+                },
+                AnnualFinancial {
+                    period_end: Some(d("2025-11-30")),
+                    dps: Some(2500.0),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let ind = compute(&market, Some(&fin), &[]).unwrap();
+        assert_eq!(ind.dividend_growth, None);
     }
 }
