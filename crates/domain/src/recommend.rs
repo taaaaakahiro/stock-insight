@@ -179,14 +179,19 @@ impl Candidate {
     }
 }
 
-/// ルールで候補を絞り、順位をつける。評価の高い順、同じ評価なら財務加点 → 注目テーマに当たる銘柄 → 下限割れ →
-/// 増配の余地の大きい順 → 年平均増配率の高い順 → 条件を多く満たす順 → 利回りの高い順 → 銘柄コード順。
+/// ルールで候補を絞り、順位をつける。評価の高い順、同じ評価なら年平均増配率の高い順 → 財務加点 →
+/// 注目テーマに当たる銘柄 → 下限割れ → 増配の余地の大きい順 → 条件を多く満たす順 → 利回りの高い順 → 銘柄コード順。
 /// テーマは評価を変えない（流行りだけで強く推奨にはしない）が、同じ評価の中では先に出す
 pub fn select_candidates(rows: &[Candidate]) -> Vec<Candidate> {
     let mut out: Vec<Candidate> = rows.iter().filter(|c| c.is_eligible()).cloned().collect();
     out.sort_by(|a, b| {
         b.grade()
             .cmp(&a.grade())
+            .then_with(|| {
+                b.dividend_growth
+                    .unwrap_or(0.0)
+                    .total_cmp(&a.dividend_growth.unwrap_or(0.0))
+            })
             .then_with(|| b.quality_score.cmp(&a.quality_score))
             .then_with(|| b.themed.cmp(&a.themed))
             .then_with(|| b.policy_floor_breach.cmp(&a.policy_floor_breach))
@@ -194,11 +199,6 @@ pub fn select_candidates(rows: &[Candidate]) -> Vec<Candidate> {
                 b.policy_upside
                     .unwrap_or(0.0)
                     .total_cmp(&a.policy_upside.unwrap_or(0.0))
-            })
-            .then_with(|| {
-                b.dividend_growth
-                    .unwrap_or(0.0)
-                    .total_cmp(&a.dividend_growth.unwrap_or(0.0))
             })
             .then_with(|| b.score().cmp(&a.score()))
             .then_with(|| {
@@ -684,8 +684,8 @@ mod tests {
     }
 
     #[test]
-    fn dividend_growth_breaks_ties_after_policy_upside() {
-        // 同じ評価・同じ増配余地なら、年平均増配率の高いほうが先。不明（None）は 0 扱いで後ろ
+    fn dividend_growth_sorts_first_within_the_same_grade() {
+        // 同じ評価なら年平均増配率の高いほうが先。不明（None）は 0 扱いで後ろ
         let high = Candidate {
             dividend_growth: Some(0.12),
             consecutive_increases: Some(3),
@@ -708,7 +708,7 @@ mod tests {
         assert_eq!(codes, vec!["6001", "6003", "6002"]);
         assert_eq!(all[0].grade(), Grade::Recommend);
         assert_eq!(all[1].grade(), Grade::Watch);
-        // 同じ評価の中では増配余地は増配率より先に効く（余地あり・増配率6% > 余地なし・増配率30%）
+        // 同じ評価の中では増配余地より増配率が先に効く（余地あり・増配率6% < 余地なし・増配率30%）
         let upside_low = Candidate {
             policy_upside: Some(0.1),
             dividend_growth: Some(0.06),
@@ -720,7 +720,21 @@ mod tests {
             ..solid("6005")
         };
         let all = select_candidates(&[no_upside_high, upside_low]);
-        assert_eq!(all[0].code, "6004");
+        assert_eq!(all[0].code, "6005");
+        // 財務加点より増配率が先に効く（財務9点・増配率6% < 財務0点・増配率30%）
+        let rich_low = Candidate {
+            quality_score: 9,
+            dividend_growth: Some(0.06),
+            consecutive_increases: Some(3),
+            ..solid("6006")
+        };
+        let poor_high = Candidate {
+            dividend_growth: Some(0.3),
+            consecutive_increases: Some(3),
+            ..solid("6007")
+        };
+        let all = select_candidates(&[rich_low, poor_high]);
+        assert_eq!(all[0].code, "6007");
     }
 
     #[test]
