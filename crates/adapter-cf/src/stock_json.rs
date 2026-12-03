@@ -62,6 +62,8 @@ pub fn row_json(r: &StockRow) -> Value {
     v["net_growth_q"] = json!(r.net_growth_q);
     v["op_growth_ttm"] = json!(r.op_growth_ttm);
     v["profit_one_off"] = json!(r.profit_one_off);
+    v["price_change_3m"] = json!(r.price_change_3m);
+    v["drop_from_high_1y"] = json!(r.drop_from_high_1y);
     // 方針と今の配当の乖離（方針どおりなら配当が何 % 増えるか）。方針がないか満たしていれば null
     v["policy_gap"] = json!(r.policy_gap().map(|g| json!({
         "basis": g.key(),

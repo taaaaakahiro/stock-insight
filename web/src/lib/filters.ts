@@ -26,7 +26,9 @@ export type MetricKey =
   | "doe_floor"
   | "doe_margin"
   | "op_growth_q"
-  | "op_growth_ttm";
+  | "op_growth_ttm"
+  | "price_change_3m"
+  | "drop_from_high_1y";
 
 /** 一覧のタブ。株式以外は財務の指標がないので、使える指標を絞る */
 export type Kind = "stock" | "reit" | "etf";
@@ -58,6 +60,8 @@ export const METRICS: { key: MetricKey; label: string; unit: Unit; kinds: Kind[]
   { key: "op_growth_q", label: "直近四半期の営業利益の伸び", unit: "pct", kinds: STOCK },
   { key: "op_growth_ttm", label: "直近4四半期の営業利益の伸び", unit: "pct", kinds: STOCK },
   { key: "price", label: "株価", unit: "yen", kinds: ALL },
+  { key: "price_change_3m", label: "3か月の騰落率", unit: "pct", kinds: ALL },
+  { key: "drop_from_high_1y", label: "1年高値からの下落率", unit: "pct", kinds: ALL },
   { key: "floating_ratio", label: "変動金利", unit: "pct", kinds: REIT },
   { key: "unknown_ratio", label: "金利の記載なし", unit: "pct", kinds: REIT },
   { key: "reprice_ratio", label: "1年内の金利見直し", unit: "pct", kinds: REIT },
@@ -101,6 +105,14 @@ const GROWTH_TIPS: Partial<Record<MetricKey, string>> = {
     "直近4四半期の営業利益の合計を、その前の4四半期の合計と比べた伸びです。直近の四半期だけ増益で、こちらがマイナスなら一過性の疑いがあります。",
 };
 
+/** 価格の動きの説明（分割調整後の終値で計算） */
+const PRICE_TIPS: Partial<Record<MetricKey, string>> = {
+  price_change_3m:
+    "最新の終値を、3か月前の同日（なければその月の最終日）以前でいちばん新しい終値と比べた騰落率です。マイナスは下落です。上場3か月未満など比較する終値がない銘柄は出しません。",
+  drop_from_high_1y:
+    "最新の終値が、直近1年の最高終値からどれだけ下がっているかです。20%なら高値から2割の下落で、大きいほど売られています。履歴が1年に満たない銘柄は、ある期間だけで計算します。",
+};
+
 /** 指標の説明（あるものだけ）。InfoTip に出す */
 export function metricTip(key: MetricKey, kind: Kind): string | undefined {
   if (kind === "reit" && (key === "dividend_ttm" || key === "dividend_yield")) {
@@ -110,7 +122,7 @@ export function metricTip(key: MetricKey, kind: Kind): string | undefined {
     return "会社予想の年間配当総額（特別・記念配当を含む）÷ 株価で計算します。開示済みの最新対象年度の予想を使用します。予想が未定の場合は実績を使い、EDINETで確認できた特別・記念配当を除外します。";
   }
   if (key === "yield_percentile") return yieldPercentileTip(kind);
-  return REIT_TIPS[key] ?? DOE_TIPS[key] ?? GROWTH_TIPS[key];
+  return REIT_TIPS[key] ?? DOE_TIPS[key] ?? GROWTH_TIPS[key] ?? PRICE_TIPS[key];
 }
 
 /** REIT の用途（data/reit_sectors.csv と同じキー） */
@@ -441,6 +453,11 @@ export const METRIC_GROUPS: { key: string; label: string; keys: MetricKey[]; ope
     key: "growth",
     label: "業績",
     keys: ["operating_margin", "sales_growth", "op_growth", "op_growth_ttm"],
+  },
+  {
+    key: "price_move",
+    label: "価格の動き",
+    keys: ["price_change_3m", "drop_from_high_1y"],
   },
   {
     key: "reit",

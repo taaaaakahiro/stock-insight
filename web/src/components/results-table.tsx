@@ -85,6 +85,8 @@ const RENDER: Record<MetricKey, (r: StockRow) => React.ReactNode> = {
   op_growth: (r) => growth(r.op_growth),
   op_growth_q: (r) => growth(r.op_growth_q),
   op_growth_ttm: (r) => growth(r.op_growth_ttm),
+  price_change_3m: (r) => growth(r.price_change_3m),
+  drop_from_high_1y: (r) => pct(r.drop_from_high_1y, 1),
   floating_ratio: (r) => pct(r.reit?.floating_ratio, 1),
   unknown_ratio: (r) => pct(r.reit?.unknown_ratio, 1),
   reprice_ratio: (r) => pct(r.reit?.reprice_ratio, 1),

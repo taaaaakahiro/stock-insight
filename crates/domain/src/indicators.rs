@@ -23,6 +23,10 @@ pub struct Indicators {
     /// 直近5期以内の年次1株配当の年平均増配率（CAGR。0.1 = 年10%増）。経過年数は期末日の差から求め、
     /// 2期以上の実績があり最古の期が正のときだけ。半期決算のREITは None
     pub dividend_growth: Option<f64>,
+    /// 直近3か月の株価騰落率（分割調整後の終値。比較する終値が履歴になければ None）
+    pub price_change_3m: Option<f64>,
+    /// 1年高値からの下落率（分割調整後の終値。0以上で大きいほど高値から売られている）
+    pub drop_from_high_1y: Option<f64>,
     pub operating_margin: Option<f64>,
     pub no_loss_years: Option<bool>,
     pub profit_uptrend: Option<bool>,
@@ -195,6 +199,46 @@ pub fn dividend_cut(actual_newest_first: &[f64], forecast: Option<f64>) -> Optio
     }
 }
 
+/// nか月前の同日。その月に同日がなければその月の最終日（3/31 の1か月前は2月末）
+fn months_ago(date: Date, months: u32) -> Date {
+    let m0 = date.m as i32 - 1 - months as i32;
+    let y = date.y + m0.div_euclid(12);
+    let m = (m0.rem_euclid(12) + 1) as u32;
+    let (ny, nm) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
+    let last_day = (Date::new(ny, nm, 1).to_days() - Date::new(y, m, 1).to_days()) as u32;
+    Date::new(y, m, date.d.min(last_day))
+}
+
+/// 直近3か月の株価騰落率。最新終値 ÷ 価格日の3か月前の同日（なければその月の最終日）以前で
+/// いちばん新しい終値 − 1。比較する終値が履歴になければ None（上場3か月未満など）
+pub fn price_change_3m(bars: &[PriceBar]) -> Option<f64> {
+    let last = bars.last()?;
+    let base = bars
+        .iter()
+        .rev()
+        .find(|b| b.date <= months_ago(last.date, 3))?;
+    if last.close <= 0.0 || base.close <= 0.0 {
+        return None;
+    }
+    Some(last.close / base.close - 1.0)
+}
+
+/// 1年高値からの下落率。1 − 最新終値 ÷ 価格日の1年前の同日（なければその月の最終日）以降の最高終値。
+/// 履歴が1年に満たないときはある期間だけで出す。0以上で大きいほど高値から売られている
+pub fn drop_from_high_1y(bars: &[PriceBar]) -> Option<f64> {
+    let last = bars.last()?;
+    let since = months_ago(last.date, 12);
+    let high = bars
+        .iter()
+        .filter(|b| b.date >= since)
+        .map(|b| b.close)
+        .fold(f64::NEG_INFINITY, f64::max);
+    if !high.is_finite() || high <= 0.0 {
+        return None;
+    }
+    Some(1.0 - last.close / high)
+}
+
 /// 最小二乗法の傾きが正か（古い順に並べ替えて計算）
 pub fn is_uptrend(newest_first: &[f64]) -> Option<bool> {
     if newest_first.len() < 3 {
@@ -314,6 +358,8 @@ pub fn compute(
             .is_none()
             .then(|| dividend_cagr(&dps_dated))
             .flatten(),
+        price_change_3m: price_change_3m(&market.bars),
+        drop_from_high_1y: drop_from_high_1y(&market.bars),
         operating_margin: latest.and_then(|y| ratio(y.operating_income, y.net_sales)),
         no_loss_years: (!incomes.is_empty())
             .then(|| incomes.iter().all(|&v| v > 0.0) && profit_series.iter().all(|&v| v > 0.0)),
@@ -460,6 +506,55 @@ mod tests {
             Some(30.0 / 25.0 - 1.0),
             "減配でも率は出る"
         );
+    }
+
+    #[test]
+    fn months_ago_clamps_to_month_end() {
+        assert_eq!(months_ago(d("2026-07-15"), 3), d("2026-04-15"));
+        assert_eq!(months_ago(d("2026-03-31"), 1), d("2026-02-28"));
+        assert_eq!(months_ago(d("2024-03-31"), 1), d("2024-02-29"), "うるう年");
+        assert_eq!(
+            months_ago(d("2026-01-31"), 2),
+            d("2025-11-30"),
+            "年をまたぐ"
+        );
+        assert_eq!(months_ago(d("2026-05-31"), 3), d("2026-02-28"));
+    }
+
+    #[test]
+    fn price_change_uses_newest_close_before_3_months_ago() {
+        let bar = |s: &str, close: f64| PriceBar { date: d(s), close };
+        // 価格日は 7/20。4/20 は休場なので 4/19 の終値と比べる
+        let bars = vec![
+            bar("2026-04-10", 100.0),
+            bar("2026-04-19", 110.0),
+            bar("2026-07-20", 121.0),
+        ];
+        assert_eq!(price_change_3m(&bars), Some(121.0 / 110.0 - 1.0));
+        assert_eq!(
+            price_change_3m(&bars[2..]),
+            None,
+            "比較する終値が履歴にない（上場3か月未満）"
+        );
+        assert_eq!(price_change_3m(&[]), None);
+    }
+
+    #[test]
+    fn drop_from_high_uses_highest_close_in_1y_window() {
+        let bar = |s: &str, close: f64| PriceBar { date: d(s), close };
+        let bars = vec![
+            bar("2024-10-30", 150.0), // 窓（2025-10-20 以降）より前の高値は見ない
+            bar("2026-01-10", 140.0),
+            bar("2026-07-01", 100.0),
+            bar("2026-10-20", 105.0),
+        ];
+        assert_eq!(drop_from_high_1y(&bars), Some(1.0 - 105.0 / 140.0));
+        assert_eq!(
+            drop_from_high_1y(&bars[2..]),
+            Some(0.0),
+            "履歴が1年に満たなくてもある期間だけで出す（最新が高値なら0）"
+        );
+        assert_eq!(drop_from_high_1y(&[]), None);
     }
 
     #[test]

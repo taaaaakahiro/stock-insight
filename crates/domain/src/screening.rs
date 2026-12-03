@@ -38,10 +38,14 @@ pub enum Metric {
     /// 直近の四半期単独の営業利益の前年同期比と、直近4四半期合計の営業利益の伸び
     OpGrowthQ,
     OpGrowthTtm,
+    /// 最新終値 ÷ 3か月前の終値 − 1（直近3か月の騰落率）
+    PriceChange3m,
+    /// 1 − 最新終値 ÷ 直近1年の最高終値（高値からの下落率。0以上）
+    DropFromHigh1y,
 }
 
 impl Metric {
-    pub const ALL: [Metric; 23] = [
+    pub const ALL: [Metric; 25] = [
         Metric::Price,
         Metric::Dividend,
         Metric::DividendYield,
@@ -65,6 +69,8 @@ impl Metric {
         Metric::DoeMargin,
         Metric::OpGrowthQ,
         Metric::OpGrowthTtm,
+        Metric::PriceChange3m,
+        Metric::DropFromHigh1y,
     ];
 
     /// APIのクエリ名（株式などの指標は D1 の列名と同じ）
@@ -93,6 +99,8 @@ impl Metric {
             Metric::DoeMargin => "doe_margin",
             Metric::OpGrowthQ => "op_growth_q",
             Metric::OpGrowthTtm => "op_growth_ttm",
+            Metric::PriceChange3m => "price_change_3m",
+            Metric::DropFromHigh1y => "drop_from_high_1y",
         }
     }
 
