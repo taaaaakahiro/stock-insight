@@ -19,10 +19,11 @@ const splitWords = (s: string) =>
     .filter(Boolean);
 
 /**
- * 管理者の「注目テーマ」。テーマ名と言葉を登録すると、有価証券報告書の「事業の内容」の文と突き合わせて
+ * AIレコメンド内の「注目テーマ」。一覧は全員が見られ、登録・編集・消去の欄は管理者だけに出す。
+ * テーマ名と言葉を登録すると、有価証券報告書の「事業の内容」の文と突き合わせて
  * テーマ株を決める。AIレコメンドでは同じ評価の中でテーマ株を先に出し、テーマ名をタグで示す
  */
-export function ThemesPage({ canManage }: { canManage: boolean }) {
+export function ThemesPanel({ canManage }: { canManage: boolean }) {
   const { getToken } = useAuthState();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [editing, setEditing] = useState<Theme | null>(null);

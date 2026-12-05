@@ -1,9 +1,9 @@
-import { Check, ChevronDown, RotateCcw } from "lucide-react";
-import { useId, useState } from "react";
+import { RotateCcw } from "lucide-react";
+import { useId } from "react";
+import { Chip, ChipGroup, RangeField, Section } from "@/components/filter-ui";
 import { InfoTip } from "@/components/info-tip";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -16,14 +16,12 @@ import {
   DEFAULT_FILTERS,
   type Filters,
   FLAGS,
-  isInvalidInput,
   MARKETS,
   type MetricKey,
   metricGroupsFor,
   metricLabel,
   metricsFor,
   metricTip,
-  REIT_SECTORS,
   SECTORS33,
   SIZE_TIP,
   SIZES,
@@ -31,7 +29,6 @@ import {
   type Valuation,
   yieldPercentileTip,
 } from "@/lib/filters";
-import { cn } from "@/lib/utils";
 
 type Props = {
   value: Filters;
@@ -42,84 +39,6 @@ const ALL = "all";
 
 function toggle(list: string[], item: string, on: boolean): string[] {
   return on ? [...new Set([...list, item])] : list.filter((x) => x !== item);
-}
-
-/** 押して入れ・切りする条件（チェックボックスの縦並びより場所を取らず、スマホでも押しやすい） */
-function Chip({
-  on,
-  onToggle,
-  title,
-  children,
-}: {
-  on: boolean;
-  onToggle: (on: boolean) => void;
-  title?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      title={title}
-      onClick={() => onToggle(!on)}
-      className={cn(
-        "inline-flex min-h-8 items-center gap-1 rounded-full border px-3 py-1 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-        on
-          ? "border-primary bg-primary/15 text-foreground"
-          : "text-muted-foreground hover:text-foreground",
-      )}
-    >
-      {on && <Check aria-hidden className="size-3" />}
-      {children}
-    </button>
-  );
-}
-
-function ChipGroup({ legend, children }: { legend: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-2 flex items-center gap-1 text-sm font-medium">{legend}</legend>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
-    </fieldset>
-  );
-}
-
-/**
- * 畳めるまとまり。最初に開くかは表示したときだけ決め、あとは利用者に任せる
- * （open を条件から毎回決めると、入力を消した瞬間に閉じてしまう）
- */
-function Section({
-  title,
-  count,
-  defaultOpen,
-  children,
-}: {
-  title: string;
-  count: number;
-  defaultOpen: boolean;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <details
-      className="group border-t pt-3"
-      open={open}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium">
-        <span>
-          {title}
-          {count > 0 && (
-            <span className="ml-1.5 rounded-full bg-primary/15 px-1.5 text-xs tabular-nums">
-              {count}
-            </span>
-          )}
-        </span>
-        <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="mt-3 flex flex-col gap-3">{children}</div>
-    </details>
-  );
 }
 
 export function FilterPanel({ value, onChange }: Props) {
@@ -234,26 +153,6 @@ export function FilterPanel({ value, onChange }: Props) {
         </Section>
       )}
 
-      {value.kind === "reit" && (
-        <Section
-          title="用途"
-          count={value.reitSectors.length}
-          defaultOpen={value.reitSectors.length > 0}
-        >
-          <div className="flex flex-wrap gap-1.5">
-            {REIT_SECTORS.map((s) => (
-              <Chip
-                key={s.key}
-                on={value.reitSectors.includes(s.key)}
-                onToggle={(on) => set({ reitSectors: toggle(value.reitSectors, s.key, on) })}
-              >
-                {s.label}
-              </Chip>
-            ))}
-          </div>
-        </Section>
-      )}
-
       {metricGroupsFor(value.kind).map((g) => {
         // 利回りの過去5年比（高い・ふつう・低い）は「割安さ」に入れる
         const withValuation = g.key === "value";
@@ -296,42 +195,16 @@ export function FilterPanel({ value, onChange }: Props) {
               const maxKey = `${key}_max` as const;
               const label = metricLabel(key, value.kind);
               const unit = units.get(key);
-              const tip = metricTip(key, value.kind);
               // 名前と下限・上限を1行に並べ、縦の長さを半分にする
               return (
-                <div
+                <RangeField
                   key={key}
-                  className="grid grid-cols-[1fr_4.25rem_auto_4.25rem] items-center gap-x-1.5"
-                >
-                  <span className="flex min-w-0 items-center gap-1 text-xs leading-tight text-muted-foreground">
-                    <span>
-                      {label}
-                      {unit && <span className="whitespace-nowrap">（{UNIT_SUFFIX[unit]}）</span>}
-                    </span>
-                    {tip && <InfoTip label={label} text={tip} />}
-                  </span>
-                  <Input
-                    inputMode="decimal"
-                    placeholder="下限"
-                    aria-label={`${label}の下限`}
-                    aria-invalid={isInvalidInput(value.ranges[minKey]) || undefined}
-                    value={value.ranges[minKey] ?? ""}
-                    onChange={(e) => setRange(minKey, e.target.value)}
-                    className="h-8 px-2 text-right tabular-nums"
-                  />
-                  <span className="text-xs text-muted-foreground" aria-hidden>
-                    〜
-                  </span>
-                  <Input
-                    inputMode="decimal"
-                    placeholder="上限"
-                    aria-label={`${label}の上限`}
-                    aria-invalid={isInvalidInput(value.ranges[maxKey]) || undefined}
-                    value={value.ranges[maxKey] ?? ""}
-                    onChange={(e) => setRange(maxKey, e.target.value)}
-                    className="h-8 px-2 text-right tabular-nums"
-                  />
-                </div>
+                  label={label}
+                  unit={unit ? UNIT_SUFFIX[unit] : undefined}
+                  tip={metricTip(key, value.kind)}
+                  value={{ min: value.ranges[minKey], max: value.ranges[maxKey] }}
+                  onChange={(b, v) => setRange(b === "min" ? minKey : maxKey, v)}
+                />
               );
             })}
           </Section>

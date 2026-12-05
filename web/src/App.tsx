@@ -13,9 +13,8 @@ import { RecommendPage } from "@/pages/recommend-page";
 import { ReitRankingPage } from "@/pages/reit-ranking-page";
 import { ScreeningPage } from "@/pages/screening-page";
 import { StockDetailPage } from "@/pages/stock-detail-page";
-import { ThemesPage } from "@/pages/themes-page";
 
-type View = "screening" | "portfolio" | "recommend" | "themes" | "reits";
+type View = "screening" | "portfolio" | "recommend" | "reits";
 
 // 画面の切り替えは URL の # に残す（? はスクリーニングの条件が使う）
 const viewFromHash = (): View => {
@@ -23,11 +22,10 @@ const viewFromHash = (): View => {
     case "#portfolio":
       return "portfolio";
     case "#recommend":
+    case "#themes": // 旧URL。注目テーマはAIレコメンド内に移した
       return "recommend";
     case "#reits":
       return "reits";
-    case "#themes":
-      return "themes";
     default:
       return "screening";
   }
@@ -151,20 +149,12 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
                 </TabsTrigger>
                 <TabsTrigger value="reits">J-REITランキング</TabsTrigger>
                 <TabsTrigger value="recommend">AIレコメンド</TabsTrigger>
-                {me.permissions.manage_themes && (
-                  <TabsTrigger value="themes">注目テーマ</TabsTrigger>
-                )}
               </TabsList>
             </Tabs>
             {view === "screening" && <ScreeningPage />}
             {view === "reits" && <ReitRankingPage />}
             {view === "portfolio" && <PortfolioPage />}
-            {view === "recommend" && (
-              <RecommendPage canRegenerate={me.permissions.regenerate_recommendations} />
-            )}
-            {view === "themes" && me.permissions.manage_themes && (
-              <ThemesPage canManage={me.permissions.manage_themes} />
-            )}
+            {view === "recommend" && <RecommendPage me={me} />}
           </>
         )}
       </main>
