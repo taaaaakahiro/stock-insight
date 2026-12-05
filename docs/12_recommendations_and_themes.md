@@ -61,7 +61,7 @@ REITはこのランキングに含めない。日次取得後に別処理で分�
 - EDINETの更新だけではテーマ対応を自動再照合しない。新しい事業内容を反映するにはテーマを再保存する。
 - 対応数は保存済みの一致件数。指標の取得済み件数や現在の上場銘柄数と必ずしも一致しない。
 
-管理操作は管理者のみ。一般も閲覧APIとレコメンド内のテーマ表示を利用できる。実装: [theme domain](../crates/domain/src/theme.rs)、[themes usecase](../crates/usecase/src/themes.rs)、[照合SQL](../crates/adapter-cf/src/query.rs)。
+管理操作は管理者のみ。一般も閲覧APIとレコメンド内のテーマ表示を利用できる。テーマの一覧と管理欄は「AIレコメンド」タブ内に置き、独立したタブは持たない。実装: [theme domain](../crates/domain/src/theme.rs)、[themes usecase](../crates/usecase/src/themes.rs)、[照合SQL](../crates/adapter-cf/src/query.rs)。
 
 ## 履歴と成績
 

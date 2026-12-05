@@ -15,6 +15,7 @@ export const sectors = [
   ["retail", "商業"],
   ["healthcare", "ヘルスケア"],
   ["diversified", "総合・複合"],
+  ["infra", "インフラ"],
   ["unknown", "用途未分類"],
 ] as const;
 

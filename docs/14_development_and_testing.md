@@ -74,6 +74,7 @@ python3 scripts/test_reit_rag.py
 python3 scripts/test_reit_scoring.py
 python3 scripts/test_diagnose_cloudflare.py
 python3 scripts/test_reit_workflow_gate.py
+python3 scripts/test_ui_restructure.py
 python3 scripts/test_docs_consistency.py
 cargo clippy -p api-worker -p adapter-cf --target wasm32-unknown-unknown -- -D warnings
 pnpm --dir web lint
