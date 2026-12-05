@@ -66,9 +66,6 @@ impl FinancialQuality {
         }
         n.min(3)
     }
-    pub fn positive_cf(&self) -> bool {
-        self.operating_cf.is_some_and(|v| v.is_finite() && v > 0.0)
-    }
     /// CFO + CFI is a cash surplus proxy, not capex-based free cash flow.
     pub fn cash_surplus(&self) -> Option<f64> {
         let c = self.operating_cf.filter(|v| v.is_finite())?;

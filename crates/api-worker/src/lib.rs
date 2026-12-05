@@ -19,8 +19,8 @@
 //! 一覧・配当方針・状態は、データの版（最新バッチと EDINET の取り込み）をキーに Cache API へ置く。
 //! D1 の無料枠（読み取り 500万行/日）を画面の操作で使い切らないため。
 //!
-//! Cron Trigger（平日18:30 JST）では、GitHub Actions の日次バッチ（daily-batch.yml）を起動する。
-//! もう1つの Cron（平日19:30 JST）では、その日のバッチが成功していれば Workers AI でレコメンドを作って保存する。
+//! 日次バッチ（平日18:30 JST）とAIレコメンド生成（平日19:30 JST）は GitHub Actions の schedule が起動する。
+//! この Worker 自身に Cron Trigger はない。
 
 use adapter_cf::ai::WorkersAi;
 use adapter_cf::clerk::{ClerkDirectory, ClerkVerifier};
