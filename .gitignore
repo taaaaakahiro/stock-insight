@@ -11,3 +11,4 @@ poc-*.sql
 /web/dist
 /backups
 .DS_Store
+/.devin/config.local.json
