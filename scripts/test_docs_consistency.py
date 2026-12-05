@@ -6,6 +6,8 @@ docs を正本として、次の記述がコードと一致することを確認
 - docs/13_batch_operations.md の CLI コマンド・オプション = batch-cli/src/main.rs
 - docs/19_stock_recommendation_quality.md のルール版・プロンプト版 = usecase/recommend.rs
 - docs/14_development_and_testing.md の検証コマンド = ci.yml で実行する scripts/test_*.py
+- README.md・docs/13_batch_operations.md の batch-cli コマンド例 = main.rs のサブコマンドに存在
+- README.md・docs/13_batch_operations.md の `-f` 入力 = いずれかの workflow_dispatch inputs に存在
 """
 import re
 import sys
@@ -66,6 +68,36 @@ ci_tests = set(re.findall(r"python3 (scripts/test_[a-z_]+\.py)", ci))
 doc14 = (ROOT / "docs/14_development_and_testing.md").read_text()
 doc_tests = set(re.findall(r"python3 (scripts/test_[a-z_]+\.py)", doc14))
 check("14_development_and_testing.md 検証コマンド", doc_tests, ci_tests)
+
+# 6. README.md・docs/13 のコマンド例・workflow入力は実在する
+doc13_and_readme = {
+    "README.md": (ROOT / "README.md").read_text(),
+    "13_batch_operations.md": doc13,
+}
+for label, text in doc13_and_readme.items():
+    example_cmds = set(re.findall(r"batch-cli(?: --)? ([a-z][a-z-]*)", text))
+    extra = sorted(example_cmds - code_cmds)
+    if extra:
+        failures.append(f"{label}: 存在しない batch-cli コマンド {extra}")
+
+wf_inputs = set()
+for wf in sorted((ROOT / ".github/workflows").glob("*.yml")):
+    in_inputs = False
+    for line in wf.read_text().splitlines():
+        if line == "    inputs:":
+            in_inputs = True
+            continue
+        if in_inputs:
+            m = re.match(r"^      ([a-z_]+):\s*$", line)
+            if m:
+                wf_inputs.add(m.group(1))
+            elif line.strip() and not line.startswith("        "):
+                in_inputs = False
+for label, text in doc13_and_readme.items():
+    example_inputs = set(re.findall(r"-f ([a-z_]+)=", text))
+    extra = sorted(example_inputs - wf_inputs)
+    if extra:
+        failures.append(f"{label}: 存在しない workflow 入力 {extra}")
 
 if failures:
     for f in failures:

@@ -3,24 +3,26 @@
 「Maa'un」は、日本株の「割安で増配が期待できる銘柄」を探すためのダッシュボード（stock.insight.maa-un.com）。
 このリポジトリは公開前提です。キーやトークンの値は絶対にコミットしないでください。
 
-## 現在の段階: 技術検証（PoC）
+## 概要
 
-10銘柄で次の流れを通すことが目的です。
+株式・REIT・ETFの上場銘柄を対象に、次を日次で実行します。
 
-1. J-Quants API（Light プラン）から日付ごとに全銘柄の終値と本決算の財務（年間配当を含む）を取得。初回だけ過去5年分、以後は前回の続きだけ
-2. 終値の履歴は1銘柄1行にまとめて D1 に保存
-3. 指標を計算（配当利回り・過去10年の利回りパーセンタイル・PBR・PER・配当性向・DOE・連続増配・赤字有無・営業利益の傾向）
-4. Cloudflare D1 に保存（HTTP API）
+1. JPXの一覧から銘柄マスタを同期し、J-Quants から終値・分割・財務・配当予想を前回の続きから取得
+2. EDINET から有報・半期報告書の配当方針・事業内容、投資法人の借入・物件情報を取得
+3. 指標を計算して D1 に保存し、取得した原本は R2 に保存
+4. 条件を満たす日は AI レコメンドを生成し、REIT 取得・AI 分析・J-REIT 定量評価を `reit-batch` workflow で実行
+
+画面ではスクリーニング・銘柄詳細・ポートフォリオ・AIレコメンド・REIT分析・J-REITランキングを提供します。提供機能とデータ範囲の正本は [docs/01](docs/01_requirements.md)、バッチの流れは [docs/13](docs/13_batch_operations.md) です。
 
 ## 構成（クリーンアーキテクチャ）
 
 | crate | 役割 | 外部依存 |
 | --- | --- | --- |
-| `domain` | 銘柄・株価・財務のモデルと指標計算（純粋関数） | なし |
-| `usecase` | 取り込みユースケースとポート（トレイト内 async fn） | なし |
-| `adapter-batch` | J-Quants・JPX・D1 との接続、xlsx の解析 | reqwest, tokio(time), zip, serde_json |
-| `batch-cli` | バッチの入口（並列実行・シャード分割） | tokio |
-| `adapter-cf` | Worker 用: D1 の読み取り、スクリーニングの SQL 組み立て | worker（wasm32 のみ）, serde |
+| `domain` | 指標・配当方針・銘柄コード・権限・ランキングなど、外部基盤に依存しない計算 | なし |
+| `usecase` | 認証・検索・ポートフォリオ・AI生成・テーマ・日次計算の処理と入出力ポート | なし |
+| `adapter-batch` | 外部データ（JPX・J-Quants・EDINET）の取得・解析、D1 HTTP アクセス、REIT の資料検索・AI評価 | reqwest, tokio(time), zip, serde_json |
+| `batch-cli` | GitHub Actions で動くバッチの入口 | tokio |
+| `adapter-cf` | Worker 用: D1、Clerk JWT 検証・ユーザー取得、Workers AI | worker（wasm32 のみ）, serde |
 | `api-worker` | 画面向け API（workers-rs のルーター）。wasm32 専用 | worker, serde_json |
 
 依存は最小限にしています。追加する場合は理由をこの表に書いてください。
@@ -71,21 +73,21 @@ git config core.hooksPath .githooks
 cargo test                                   # 単体テスト + オフライン通し試験
 python3 scripts/verify_sql.py target/poc_offline.sql   # 出力SQLをSQLiteで検証
 
-# 実データ（ネットワークとキーが必要）
+# 実データ（ネットワークとキーが必要。コマンド一覧は docs/13）
 cargo run -p batch-cli -- sync-master --dry-run master.sql   # JPX の上場銘柄一覧 → 銘柄マスタ
 cargo run -p batch-cli -- sync-edinet --dry-run edinet.sql --from 2026-06-22 --until 2026-06-26 --limit 5   # EDINET（D1 に触れない）
-cargo run -p batch-cli -- ingest --codes 7203,8058 --dry-run out.sql
 cargo run -p batch-cli -- migrate
-cargo run -p batch-cli -- ingest --codes 7203,8058 --shard 0/2 --concurrency 4
 ```
 
-GitHub Actions の `daily-batch` ワークフローが日次バッチです。平日 18:30 JST に Cloudflare の Cron Trigger から起動され、定期実行では休場日（土日祝・12/31〜1/3）をスキップします。同日も毎回最新データを取得し、手動実行は休場日も動きます。手動で動かすときは銘柄コードを指定できます（`gh workflow run daily-batch -f codes=7203,8306`）。
+GitHub Actions の `daily-batch` ワークフローが日次バッチです。平日 18:30 JST に GitHub の schedule から起動され、定期実行では休場日（土日祝・12/31〜1/3）をスキップします。同日も毎回最新データを取得し、手動実行は休場日も動きます（`gh workflow run daily-batch -f force=true`。銘柄コードを限定する入力はありません）。
 
 ### API Worker（ローカル）
 
 ```sh
 cargo install worker-build --locked                       # 初回のみ
-npx wrangler d1 execute maaun-stock-insight --local --file migrations/0001_init.sql
+for file in migrations/*.sql; do                          # 空のローカル D1 に全マイグレーションを適用
+  npx wrangler d1 execute maaun-stock-insight --local --file "$file" || break
+done
 npx wrangler d1 execute maaun-stock-insight --local --file target/poc_offline.sql   # テストデータ
 npx wrangler dev --local                                   # http://localhost:8787
 curl "http://localhost:8787/api/stocks?dividend_yield_min=0.03&sort=pbr&order=asc"
@@ -104,7 +106,6 @@ AUTHORIZED_PARTIES=http://localhost:5173
 CLERK_SECRET_KEY=sk_test_local_mock
 ADMIN_NOTIFY_EMAIL=admin@example.test
 VARS
-npx wrangler d1 execute maaun-stock-insight --local --file migrations/0002_users.sql
 node scripts/mock-clerk.mjs 9871 &
 npx wrangler dev --local
 curl -H "Authorization: Bearer $(curl -s localhost:9871/token/user_member)" localhost:8787/api/me
@@ -115,30 +116,35 @@ curl -H "Authorization: Bearer $(curl -s localhost:9871/token/user_member)" loca
 | エンドポイント | 内容 |
 | --- | --- |
 | `GET /api/me` | ログイン中のユーザー（管理者かどうかを含む） |
-| `GET /api/stocks` | スクリーニング一覧。`<指標>_min` / `<指標>_max`（price, dividend_yield, yield_percentile, pbr, per, payout_ratio, doe, consecutive_increases, operating_margin, sales_growth, op_growth）、`valuation`、`no_loss_years`、`profit_uptrend`、`dividend_policy`（累進配当・非減配の記述あり）、`sort`、`order`、`page`（50件ずつ） |
+| `GET /api/stocks` | スクリーニング一覧。種類・検索語・業種・市場・規模・判定フラグ・`<指標>_min` / `<指標>_max`・`sort`・`order`・`page`（50件ずつ）。指標と条件の一覧は [docs/10](docs/10_api.md) |
+| `GET /api/stocks/:code` | 銘柄詳細（指標・業績・株価/利回り系列・配当方針・REIT情報） |
 | `GET /api/stocks/:code/edinet` | 有報・半期報告書（EDINET、最新1通ずつ）から拾った配当方針の手がかりと該当の文 |
+| `GET/PUT/DELETE /api/portfolio*` | 本人のポートフォリオと取得日の設定 |
+| `GET/POST /api/recommendations*` | AIレコメンド・履歴・成績・作り直し（管理者のみ） |
+| `GET /api/reits/rankings` ほか | J-REIT の定量評価・順位・比較 |
+| `GET/POST/PUT/DELETE /api/themes*` | 注目テーマの閲覧・管理（管理は管理者のみ） |
 | `GET /api/status` | 直近のバッチの状態と最新の株価日付 |
+
+全ルート・入力・応答の正本は [docs/10](docs/10_api.md) です。
 
 ## シークレット（キー名のみ）
 
 | キー名 | 設定先 | 用途 |
 | --- | --- | --- |
-| `JQUANTS_API_KEY` | GitHub Actions Secrets | J-Quants API（Light プラン） |
+| `JQUANTS_API_KEY` | GitHub Actions Secrets | J-Quants API（株価・財務の取得） |
 | `EDINET_API_KEY` | GitHub Actions Secrets | EDINET API v2（有報・半期報告書の配当方針の文章） |
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub Actions Secrets | D1 HTTP API の宛先 |
 | `D1_DATABASE_ID` | GitHub Actions Secrets | 書き込み先の D1 |
-| `CLOUDFLARE_API_TOKEN` | GitHub Actions Secrets | D1 への書き込み（権限は D1 編集のみ） |
+| `CLOUDFLARE_API_TOKEN` | GitHub Actions Secrets | D1 編集・R2 操作・Workers AI（意味検索使用時は Vectorize も必要） |
 
 D1・R2 などのリソースは wrangler コマンドで作成します（一覧は [docs/03](docs/03_system_architecture.md#配置とバインディング)）。シークレットは `gh secret set` / `wrangler secret put` で設定します（手順は [docs/06](docs/06_secrets_and_repository.md)）。
 
-## 既知の制約（PoC時点）
+## 既知の制約
 
-- 営業利益は損益計算書から当期・前期の2期分のみ（経営指標の要約に営業利益が無いため）。3期以上は過去の有報を蓄積して補う
-- 1株配当は有報の記載値のまま。株式分割の遡及調整は未対応
+- 営業利益は各決算短信から当期・前期の2期分のみ。3期以上は蓄積済みの過去の開示から補う
 - DOE は簡易版（1株配当 ÷ BPS）
-- 利回りパーセンタイルは配当履歴が1年以上・週次52点以上ある場合のみ算出
-- D1 への書き込みは1文ずつ（全銘柄化の際にバッチ化する）
-- J-Quants の規約により、データの配布と分析結果の継続提供は不可（当面は管理者1人で使う）
+- 利回りパーセンタイルは週次の利回りが52点以上ある場合のみ算出
+- J-Quants の規約上データの配布は制限されるため、利用は許可済みユーザーに限定する
 
 ## 免責
 

@@ -1,7 +1,7 @@
 ---
 name: feature-implementation
 description: stock-insightリポジトリで機能追加・挙動変更を行うときの標準手順。仕様書更新→仕様レビュー→実装→Gherkin E2Eテスト→実装後レビュー・不整合チェック→PR作成をこの順で行い、各ステップの確認方法を定型化する。
-version: 0.3.0
+version: 0.4.0
 ---
 
 # 機能実装の標準パイプライン
@@ -65,6 +65,7 @@ PR 作成前に以下をすべて確認する:
 
 - `python3 scripts/test_docs_consistency.py` を実行し、仕様書とコードの乖離がないことを確認する。
 - 追加機能と他の仕様（`docs/` 全体）との矛盾を目視で照合する。矛盾があればより良い方に統一し、PR本文でどちらを正としたか一言説明する。
+- `README.md` など `docs/` 外の案内文書に操作手順・コマンド・制約の記述がある場合も照合対象とする。コマンド名やworkflow入力の変更は docs/ だけ直して README が古いまま残りやすい。
 - `cargo test` と関連する `scripts/test_*.py` を実行して全グリーンを確認する。
 
 ## ステップ7: PR 作成

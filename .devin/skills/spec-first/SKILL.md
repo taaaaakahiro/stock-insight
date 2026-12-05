@@ -1,7 +1,7 @@
 ---
 name: spec-first
 description: stock-insightリポジトリでは仕様書（docs/配下のmd）を先に変更してからコードを修正する。非機能要件も仕様に含め、実装前の仕様レビュー、実装後のコードレビュー・不整合チェックとGherkin記法のE2Eテストを行うための手順と確認ハーネス。
-version: 0.3.0
+version: 0.4.0
 ---
 
 # 仕様ファースト（spec-first）
@@ -31,5 +31,8 @@ CI とローカルで `python3 scripts/test_docs_consistency.py` を実行する
 - `docs/13_batch_operations.md` のCLIコマンド・オプション一覧 = `crates/batch-cli/src/main.rs` のサブコマンド・フラグ
 - `docs/19_stock_recommendation_quality.md` のルール版・プロンプト版 = `crates/usecase/src/recommend.rs` の `RULE_VERSION` / `prompt_version()`
 - `docs/14_development_and_testing.md` の検証コマンド一覧 = `.github/workflows/ci.yml` が実行する `scripts/test_*.py`
+- `README.md`・`docs/13_batch_operations.md` の batch-cli コマンド例・`-f` の workflow 入力 = 実在するコマンド・`workflow_dispatch` 入力
+
+`README.md` は docs/ の外にあるが操作手順を含むため、仕様と同じ基準で照合する。
 
 検査が失敗したら先に仕様書かコードのどちらが正かを確認し、正しいほうを残してもう一方を直してから作業を進める。
