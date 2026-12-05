@@ -237,22 +237,6 @@ impl D1Store {
         Ok(())
     }
 
-    /// 今日（日本時間）の指定ラベルの最新バッチが成功しているか。
-    /// 成功後の再計算が中断していれば、部分保存を直すため再実行する。
-    pub async fn succeeded_since(&self, label: &str, since: i64) -> Result<bool, PortError> {
-        let rows = self
-            .query(&Stmt {
-                sql: "SELECT COUNT(*) AS n FROM (SELECT status FROM batch_runs WHERE run_id LIKE ? AND started_at >= ? ORDER BY started_at DESC, rowid DESC LIMIT 1) WHERE status = 'succeeded'"
-                    .into(),
-                params: vec![
-                    Val::Text(format!("{label}-%")),
-                    Val::Int(since),
-                ],
-            })
-            .await?;
-        Ok(rows.first().and_then(|r| r["n"].as_i64()).unwrap_or(0) > 0)
-    }
-
     /// マイグレーション用: セミコロン区切りのSQLを1文ずつ実行する。
     /// ALTER TABLE ... ADD COLUMN は2回目以降「列がすでにある」で失敗するので、それだけは読み飛ばす
     pub async fn exec_script(&self, script: &str) -> Result<usize, PortError> {

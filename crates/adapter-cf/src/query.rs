@@ -349,7 +349,6 @@ pub fn recommendation_rows() -> String {
 pub const RECOMMENDATION_EXISTS: &str = "SELECT COUNT(*) AS n FROM recommendations WHERE date = ?";
 pub const RECOMMENDATION_INSERT: &str = "INSERT INTO recommendations \
      (date, rank, code, reason, model, created_at, grade, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-pub const RECOMMENDATION_DELETE_DATE: &str = "DELETE FROM recommendations WHERE date = ?";
 
 /// 選んだ銘柄の配当方針の文（有報・半期報告書の DOE・配当性向の数字を拾った文）。? は銘柄コード × n
 pub fn policy_phrases(n: usize) -> String {

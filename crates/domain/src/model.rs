@@ -78,10 +78,6 @@ impl StockCode {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-    /// EDINET の証券コード（5桁、末尾0）
-    pub fn edinet_sec_code(&self) -> String {
-        format!("{}0", self.0)
-    }
 }
 
 /// 日次の終値

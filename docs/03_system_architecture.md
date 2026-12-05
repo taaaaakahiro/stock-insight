@@ -49,6 +49,7 @@ flowchart LR
 |---|---|---|---|
 | GitHub schedule | 平日09:30 | 平日18:30 | `daily-batch` を起動 |
 | GitHub schedule | 平日10:30 | 平日19:30 | `recommend-batch` で条件を満たす日のAIレコメンド生成 |
+| GitHub schedule | 毎時07・22・37・52分 | 同じ | `production-login-monitor` が本番のログイン導線を確認（[デプロイ](07_deploy.md)） |
 
 祝日・実行済みの判定は日次バッチ側で行う。AI側は最新バッチの状態・終了日・既存結果を確認する。[バッチ運用](13_batch_operations.md)と[AI仕様](12_recommendations_and_themes.md)を参照。
 
