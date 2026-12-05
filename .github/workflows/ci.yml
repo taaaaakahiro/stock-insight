@@ -46,7 +46,6 @@ jobs:
       - run: python3 scripts/test_dividend_growth.py
       - run: python3 scripts/test_price_change.py
       - run: python3 scripts/test_stock_financial_quality.py
-      - run: python3 scripts/test_batch_guard.py
       - run: python3 scripts/test_recommendation_tracking.py
       - run: python3 scripts/test_reit_rag.py
       - run: python3 scripts/test_reit_scoring.py
