@@ -1,8 +1,12 @@
+import { RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Chip, RangeField, Section } from "@/components/filter-ui";
+import { ReitSectors } from "@/components/reit-rag";
 import { ReitComparison, ScoreQuality, ScoreRun } from "@/components/reit-score";
 import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api";
 import { useAuthState } from "@/lib/auth";
+import { toApiNumber } from "@/lib/filters";
 import {
   metricNumber,
   type Profile,
@@ -16,17 +20,57 @@ import {
 } from "@/lib/reit-scores";
 
 const inputClass = "w-full rounded border bg-background px-2 py-1.5 text-sm";
-const filters = [
-  ["min_yield", "確定利回り下限 (%)", undefined, 100],
-  ["max_floating_ratio", "実質変動比率上限 (%)", 100, 100],
-  ["max_ltv", "LTV上限 (%)", 100, 100],
-  ["min_coverage", "充足率下限 (%)", 100, 1],
+
+/** ランキングの絞り込み。入力は人が読む単位（%）、API には小数で渡す */
+export type RankingFilters = {
+  sector: string;
+  min_yield: string;
+  max_floating_ratio: string;
+  max_ltv: string;
+  min_coverage: string;
+  as_of: string;
+};
+
+const EMPTY_FILTERS: RankingFilters = {
+  sector: "",
+  min_yield: "",
+  max_floating_ratio: "",
+  max_ltv: "",
+  min_coverage: "",
+  as_of: "",
+};
+
+// [入力欄の状態キー, 表示名, 下限/上限の片側, 入力→API の換算（pct = % を小数へ）]
+const THRESHOLDS = [
+  ["min_yield", "確定12か月利回り", "min", "pct"],
+  ["max_floating_ratio", "実質変動金利比率", "max", "pct"],
+  ["max_ltv", "LTV", "max", "pct"],
+  ["min_coverage", "データ充足率", "min", "times"],
 ] as const;
+
+/** 条件 → API のクエリ。読めない入力は条件に入れない（欄は赤枠） */
+export function rankingsParams(f: RankingFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  if (f.sector) params.set("sector", f.sector);
+  if (f.as_of) params.set("as_of", f.as_of);
+  for (const [key, , , unit] of THRESHOLDS) {
+    const api = toApiNumber(f[key], unit);
+    if (api !== undefined) params.set(key, api);
+  }
+  return params;
+}
+
+const filledCount = (f: RankingFilters) =>
+  THRESHOLDS.filter(([key]) => f[key].trim() !== "").length;
+
+// 入力のたびに API を呼ばないよう、少し待ってから取りに行く
+const DEBOUNCE_MS = 300;
 
 export function ReitRankingPage() {
   const { getToken } = useAuthState();
   const [profile, setProfile] = useState<Profile>("total");
-  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<RankingFilters>(EMPTY_FILTERS);
+  const query = rankingsParams(filter).toString();
   const [data, setData] = useState<RankingsResponse | null>(null);
   const [rankError, setRankError] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -36,22 +80,27 @@ export function ReitRankingPage() {
 
   useEffect(() => {
     const ac = new AbortController();
-    const params = new URLSearchParams(query);
-    params.set("profile", profile);
-    apiGet<RankingsResponse>(`/api/reits/rankings?${params}`, getToken, ac.signal)
-      .then((v) => {
-        if (!ac.signal.aborted) {
-          setData(v);
-          setRankError(false);
-        }
-      })
-      .catch(() => {
-        if (!ac.signal.aborted) {
-          setRankError(true);
-          setData(null);
-        }
-      });
-    return () => ac.abort();
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(query);
+      params.set("profile", profile);
+      apiGet<RankingsResponse>(`/api/reits/rankings?${params}`, getToken, ac.signal)
+        .then((v) => {
+          if (!ac.signal.aborted) {
+            setData(v);
+            setRankError(false);
+          }
+        })
+        .catch(() => {
+          if (!ac.signal.aborted) {
+            setRankError(true);
+            setData(null);
+          }
+        });
+    }, DEBOUNCE_MS);
+    return () => {
+      ac.abort();
+      window.clearTimeout(timer);
+    };
   }, [profile, query, getToken]);
 
   useEffect(() => {
@@ -74,12 +123,22 @@ export function ReitRankingPage() {
     setComparisonError(false);
   }
 
+  // 条件を変えたら比較の表示を閉じる。基準日が変わると採点が別の版になるので選択も外す
+  const set = (patch: Partial<RankingFilters>) => {
+    if (patch.as_of !== undefined && patch.as_of !== filter.as_of) setSelected([]);
+    setFilter((f) => ({ ...f, ...patch }));
+    setData(null);
+    setRankError(false);
+    clearComparison();
+  };
+
   return (
     <section className="space-y-4">
       <h2 className="text-xl font-semibold">J-REITランキング</h2>
       <p className="text-sm text-muted-foreground">
         上場J-REIT全体で採点し、選んだ評価軸の得点率で並べます。絞り込み後も全体順位・同用途内順位は変わりません。
       </p>
+      <ReitSectors onSelect={(sector) => set({ sector })} />
       <fieldset className="flex flex-wrap gap-2">
         <legend className="sr-only">評価軸</legend>
         {profiles.map(([key, label]) => (
@@ -102,52 +161,68 @@ export function ReitRankingPage() {
         ))}
       </fieldset>
       <form
-        className="grid items-end gap-2 rounded border p-3 sm:grid-cols-3 lg:grid-cols-7"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const form = new FormData(e.currentTarget);
-          const params = new URLSearchParams();
-          for (const key of ["sector", "as_of"]) {
-            const v = form.get(key);
-            if (typeof v === "string" && v) params.set(key, v);
-          }
-          for (const [key, , , scale] of filters) {
-            const v = form.get(key);
-            if (typeof v === "string" && v) params.set(key, String(Number(v) / scale));
-          }
-          if (params.toString() !== query) {
-            if (params.get("as_of") !== new URLSearchParams(query).get("as_of")) setSelected([]);
-            setData(null);
-            setRankError(false);
-            setQuery(params.toString());
-            clearComparison();
-          }
-        }}
+        className="flex flex-col gap-3 rounded-xl border p-3"
+        aria-label="絞り込み"
+        onSubmit={(e) => e.preventDefault()}
       >
-        <label className="space-y-1 text-xs">
-          <span>用途</span>
-          <select className={inputClass} name="sector">
-            <option value="">全用途</option>
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm">絞り込み</h3>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setSelected([]);
+              setFilter(EMPTY_FILTERS);
+              setData(null);
+              setRankError(false);
+              clearComparison();
+            }}
+          >
+            <RotateCcw aria-hidden />
+            リセット
+          </Button>
+        </div>
+        <Section title="用途" count={filter.sector ? 1 : 0} defaultOpen={filter.sector !== ""}>
+          <div className="flex flex-wrap gap-1.5">
+            <Chip on={filter.sector === ""} onToggle={() => set({ sector: "" })}>
+              全用途
+            </Chip>
             {sectors.map(([key, label]) => (
-              <option key={key} value={key}>
+              <Chip
+                key={key}
+                on={filter.sector === key}
+                onToggle={(on) => set({ sector: on ? key : "" })}
+              >
                 {label}
-              </option>
+              </Chip>
             ))}
-          </select>
-        </label>
-        {filters.map(([key, label, max]) => (
-          <label key={key} className="space-y-1 text-xs">
-            <span>{label}</span>
-            <input className={inputClass} name={key} type="number" min="0" max={max} step="any" />
-          </label>
-        ))}
-        <label className="space-y-1 text-xs">
-          <span>評価基準日（任意）</span>
-          <input className={inputClass} name="as_of" type="date" />
-        </label>
-        <Button type="submit" variant="outline" size="sm">
-          絞り込む
-        </Button>
+          </div>
+        </Section>
+        <Section title="数値条件" count={filledCount(filter)} defaultOpen={filledCount(filter) > 0}>
+          {THRESHOLDS.map(([key, label, bound]) => (
+            <RangeField
+              key={key}
+              label={label}
+              unit="%"
+              bound={bound}
+              value={bound === "min" ? { min: filter[key] } : { max: filter[key] }}
+              onChange={(_, v) => set({ [key]: v })}
+            />
+          ))}
+        </Section>
+        <Section title="評価基準日" count={filter.as_of ? 1 : 0} defaultOpen={filter.as_of !== ""}>
+          <input
+            className={inputClass}
+            type="date"
+            aria-label="評価基準日"
+            value={filter.as_of}
+            onChange={(e) => set({ as_of: e.target.value })}
+          />
+          <p className="text-xs text-muted-foreground">
+            指定日までに公開された評価を表示します。空欄は最新です。
+          </p>
+        </Section>
       </form>
       {data?.run && <ScoreRun run={data.run} />}
       {!data && (

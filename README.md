@@ -12,7 +12,7 @@
 3. 指標を計算して D1 に保存し、取得した原本は R2 に保存
 4. 条件を満たす日は AI レコメンドを生成し、REIT 取得・AI 分析・J-REIT 定量評価を `reit-batch` workflow で実行
 
-画面ではスクリーニング・銘柄詳細・ポートフォリオ・AIレコメンド・REIT分析・J-REITランキングを提供します。提供機能とデータ範囲の正本は [docs/01](docs/01_requirements.md)、バッチの流れは [docs/13](docs/13_batch_operations.md) です。
+画面ではスクリーニング・銘柄詳細・ポートフォリオ・AIレコメンド・J-REITランキング（REIT分析を含む）を提供します。提供機能とデータ範囲の正本は [docs/01](docs/01_requirements.md)、バッチの流れは [docs/13](docs/13_batch_operations.md) です。
 
 ## 構成（クリーンアーキテクチャ）
 

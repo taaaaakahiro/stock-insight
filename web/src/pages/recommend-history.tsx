@@ -37,7 +37,7 @@ function OutcomeCell({ outcome }: { outcome: RecommendationOutcome | undefined }
   );
 }
 
-function Detail({ detail }: { detail: RecommendationHistoryDetail }) {
+function Detail({ detail, isAdmin }: { detail: RecommendationHistoryDetail; isAdmin: boolean }) {
   const [allCandidates, setAllCandidates] = useState(false);
   const [horizon, setHorizon] = useState(0);
   const [page, setPage] = useState(0);
@@ -47,7 +47,8 @@ function Detail({ detail }: { detail: RecommendationHistoryDetail }) {
   const ai = outcomes.get("__ai10")?.result.price_return;
   const rule = outcomes.get("__rule10")?.result.price_return;
   const evaluatedAt = Math.max(0, ...detail.outcomes.map((o) => o.evaluated_at));
-  const candidates = detail.candidates.filter((c) => allCandidates || c.rank !== null);
+  // 「選ばなかった候補」は検証用の表示なので管理者だけ。一般には公開分だけを出す
+  const candidates = detail.candidates.filter((c) => (isAdmin && allCandidates) || c.rank !== null);
   const pageCount = Math.max(1, Math.ceil(candidates.length / 10));
   const visible = candidates.slice(page * 10, page * 10 + 10);
   return (
@@ -110,16 +111,18 @@ function Detail({ detail }: { detail: RecommendationHistoryDetail }) {
       )}
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm">{allCandidates ? "当時の全候補" : "レコメンドした銘柄"}</p>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            setAllCandidates((v) => !v);
-            setPage(0);
-          }}
-        >
-          {allCandidates ? "レコメンド銘柄だけ表示" : "選ばなかった候補も表示"}
-        </Button>
+        {isAdmin && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setAllCandidates((v) => !v);
+              setPage(0);
+            }}
+          >
+            {allCandidates ? "レコメンド銘柄だけ表示" : "選ばなかった候補も表示"}
+          </Button>
+        )}
       </div>
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full min-w-[700px] text-left text-sm">
@@ -219,11 +222,17 @@ function Detail({ detail }: { detail: RecommendationHistoryDetail }) {
   );
 }
 
-export function RecommendHistory({ refreshKey }: { refreshKey: number }) {
-  return <History key={refreshKey} />;
+export function RecommendHistory({
+  refreshKey,
+  isAdmin,
+}: {
+  refreshKey: number;
+  isAdmin: boolean;
+}) {
+  return <History key={refreshKey} isAdmin={isAdmin} />;
 }
 
-function History() {
+function History({ isAdmin }: { isAdmin: boolean }) {
   const { getToken } = useAuthState();
   const [history, setHistory] = useState<RecommendationHistory | null>(null);
   const [cursors, setCursors] = useState<(number | null)[]>([null]);
@@ -247,13 +256,14 @@ function History() {
       .then((data) => {
         if (ctrl.signal.aborted) return;
         setHistory(data);
-        setSelected(data.runs[0]?.id ?? null);
+        // 導入前の旧データは検証用の表示なので、一般には一覧に出さない
+        setSelected(data.runs.find((r) => isAdmin || r.status !== "legacy_incomplete")?.id ?? null);
       })
       .catch(() => {
         if (!ctrl.signal.aborted) setError("レコメンド履歴を読み込めませんでした。");
       });
     return () => ctrl.abort();
-  }, [getToken, cursor, retry]);
+  }, [getToken, cursor, retry, isAdmin]);
   useEffect(() => {
     setDetail(null);
     setDetailError(false);
@@ -279,6 +289,8 @@ function History() {
     setDetail(null);
     setPage(next);
   }
+  // 導入前の旧データは検証用の表示なので、一般には一覧に出さない
+  const runs = history?.runs.filter((r) => isAdmin || r.status !== "legacy_incomplete");
   return (
     <section aria-labelledby="history-heading" className="flex flex-col gap-4 border-t pt-6">
       <div>
@@ -294,7 +306,7 @@ function History() {
         className="flex flex-wrap items-center justify-between gap-3"
       >
         <span className="text-sm tabular-nums" aria-live="polite">
-          {page + 1}ページ目{history && ` · ${history.runs.length}回のレコメンド`}
+          {page + 1}ページ目{runs && ` · ${runs.length}回のレコメンド`}
         </span>
         <div className="flex flex-wrap gap-2">
           {page > 1 && (
@@ -337,10 +349,10 @@ function History() {
           履歴を読み込み中…
         </p>
       )}
-      {history?.runs.length === 0 && (
+      {runs?.length === 0 && (
         <p className="text-sm text-muted-foreground">このページにはレコメンドがありません。</p>
       )}
-      {history && history.runs.length > 0 && (
+      {runs && runs.length > 0 && (
         <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:gap-3">
           <label className="shrink-0 text-sm" htmlFor="recommendation-run">
             表示するレコメンド
@@ -354,7 +366,7 @@ function History() {
               setSelected(Number(e.target.value));
             }}
           >
-            {history.runs.map((r) => (
+            {runs.map((r) => (
               <option key={r.id} value={r.id}>
                 {ymd(r.price_date)}基準 · {jstDateTime(r.published_at ?? r.created_at)}
                 {r.status === "legacy_incomplete"
@@ -380,15 +392,17 @@ function History() {
           成績を読み込み中…
         </p>
       )}
-      {detail && <Detail key={detail.run.id} detail={detail} />}
-      <details className="rounded-lg border p-4">
-        <summary className="cursor-pointer text-sm font-medium">
-          レコメンド全体の成績を比較する
-        </summary>
-        <div className="mt-4">
-          <RecommendComparison />
-        </div>
-      </details>
+      {detail && <Detail key={detail.run.id} detail={detail} isAdmin={isAdmin} />}
+      {isAdmin && (
+        <details className="rounded-lg border p-4">
+          <summary className="cursor-pointer text-sm font-medium">
+            レコメンド全体の成績を比較する
+          </summary>
+          <div className="mt-4">
+            <RecommendComparison />
+          </div>
+        </details>
+      )}
     </section>
   );
 }

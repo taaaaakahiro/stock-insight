@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { DocPreview } from "@/components/doc-preview";
 import { PortfolioToggle } from "@/components/portfolio-toggle";
 import { RecommendationAssessment } from "@/components/recommendation-assessment";
+import { ThemesPanel } from "@/components/themes-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +11,7 @@ import {
   apiFetch,
   apiGet,
   type Grade,
+  type Me,
   type Recommendation,
   type Recommendations,
 } from "@/lib/api";
@@ -264,8 +266,9 @@ function Item({ r }: { r: Recommendation }) {
   );
 }
 
-export function RecommendPage({ canRegenerate }: { canRegenerate: boolean }) {
+export function RecommendPage({ me }: { me: Me }) {
   const { getToken } = useAuthState();
+  const isAdmin = me.role === "superuser";
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
   const [historyVisible, setHistoryVisible] = useState(false);
@@ -313,7 +316,7 @@ export function RecommendPage({ canRegenerate }: { canRegenerate: boolean }) {
           <Button variant="outline" size="sm" onClick={() => setHistoryVisible((v) => !v)}>
             {historyVisible ? "最新のレコメンド" : "履歴・成績"}
           </Button>
-          {canRegenerate && <RegenerateButton onDone={reload} />}
+          {me.permissions.regenerate_recommendations && <RegenerateButton onDone={reload} />}
         </div>
       </div>
 
@@ -322,7 +325,7 @@ export function RecommendPage({ canRegenerate }: { canRegenerate: boolean }) {
       </p>
 
       {historyVisible ? (
-        <RecommendHistory refreshKey={historyRefresh} />
+        <RecommendHistory refreshKey={historyRefresh} isAdmin={isAdmin} />
       ) : day ? (
         <>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -357,6 +360,8 @@ export function RecommendPage({ canRegenerate }: { canRegenerate: boolean }) {
           まだレコメンドがありません。平日の日次バッチが成功した日の 21:00 ごろに作られます。
         </p>
       )}
+
+      <ThemesPanel canManage={me.permissions.manage_themes} />
     </section>
   );
 }

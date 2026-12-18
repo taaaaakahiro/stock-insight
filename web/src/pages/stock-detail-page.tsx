@@ -16,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { type AnnualRow, ApiError, apiGet, type QuarterRow, type StockDetail } from "@/lib/api";
 import { useAuthState } from "@/lib/auth";
 import { type Kind, metricLabel } from "@/lib/filters";
@@ -160,15 +161,38 @@ function Detail({ d }: { d: StockDetail }) {
       </header>
 
       {kind === "reit" && (
-        <>
-          <ReitScoreCard
-            key={`score-${s.code}`}
-            code={s.code}
-            runId={new URLSearchParams(window.location.search).get("reit_run") ?? undefined}
-          />
-          <ReitDebt key={s.code} code={s.code} />
-          <ReitAssessment code={s.code} />
-        </>
+        <section aria-label="REITの評価">
+          <Tabs defaultValue="score">
+            <TabsList variant="line" className="w-full justify-start">
+              <TabsTrigger value="score">定量評価</TabsTrigger>
+              <TabsTrigger value="debt">借入・物件</TabsTrigger>
+              <TabsTrigger value="assessment">AI評価</TabsTrigger>
+            </TabsList>
+            {/* forceMount: 非表示でもDOMに残し、#reit-score アンカーと初回取得を維持する */}
+            <TabsContent value="score" forceMount className="pt-4">
+              <p className="mb-3 text-xs text-muted-foreground">
+                全上場J-REITを同じ物差しで採点した点数・順位。銘柄どうしを数字で比較するための評価です。
+              </p>
+              <ReitScoreCard
+                key={`score-${s.code}`}
+                code={s.code}
+                runId={new URLSearchParams(window.location.search).get("reit_run") ?? undefined}
+              />
+            </TabsContent>
+            <TabsContent value="debt" forceMount className="pt-4">
+              <p className="mb-3 text-xs text-muted-foreground">
+                有価証券報告書から読んだ借入・金利内訳・返済予定・決算推移・物件の明細です。
+              </p>
+              <ReitDebt key={s.code} code={s.code} />
+            </TabsContent>
+            <TabsContent value="assessment" forceMount className="pt-4">
+              <p className="mb-3 text-xs text-muted-foreground">
+                有価証券報告書の記述に基づく定性チェック。点数や順位の比較ではなく、見落としがないかを確認するための評価です。
+              </p>
+              <ReitAssessment code={s.code} />
+            </TabsContent>
+          </Tabs>
+        </section>
       )}
 
       {stock && (
