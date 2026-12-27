@@ -64,7 +64,7 @@ check(
     "6以上の件数チェックがない",
 )
 check(
-    "AIへ渡す前に50件へ切り詰める（絞った後の順位）",
+    "AIに渡す前に20件へ切り詰める（絞った後の順位）",
     re.search(
         r"filter_ai_pool\(&candidates_of\(&rows, &themes\)\);.*?picks\.truncate\(RERANK_POOL\);",
         use_case,
@@ -72,6 +72,16 @@ check(
     )
     is not None,
     "フィルタがAIへの入力より後になっている",
+)
+check(
+    "ちょうど5件なら保存する境界テストがある",
+    "fn saves_with_exactly_five_candidates_meeting_the_quality_floor" in use_case,
+    "境界テストがない",
+)
+check(
+    "スキップ時にbeginを呼ばない検証がある",
+    "repo.attempts.borrow().is_empty()" in use_case,
+    "begin未呼び出しの検証がない",
 )
 check(
     "6未満をAIに渡さない統合テストがある",

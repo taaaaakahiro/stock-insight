@@ -145,8 +145,8 @@ pub fn candidate_of(r: &StockRow, themed: bool) -> Candidate {
     }
 }
 
-/// ルールによる候補の絞り込みと順位づけ（株式だけ）。先頭から RERANK_POOL 件を AI の並べ替え
-/// 母集団にする（画面に出るのはその中から AI が選んだ PICK_COUNT 件まで）。`themes` は (コード, テーマ名) の列
+/// ルールによる候補の絞り込みと順位づけ（株式だけ）。AIに渡す上位 RERANK_POOL 件への
+/// 切り詰めは build_and_save で行う（ここでは全候補をルール順で返す）。`themes` は (コード, テーマ名) の列
 pub fn candidates_of(rows: &[StockRow], themes: &[(String, String)]) -> Vec<Candidate> {
     let all: Vec<Candidate> = rows
         .iter()
@@ -245,7 +245,8 @@ pub async fn regenerate<R: RecommendRepository, A: Recommender>(
 }
 
 /// ルール候補から、評価点（0-10）が下限以上のものだけを残す。評価点は推薦時の
-/// 財務加点の合計で、6未満の銘柄はAIの選択肢にしない。
+/// 財務加点の合計で、6未満の銘柄はAIの選択肢にせず、保存される候補・公開
+/// レコメンドからも外す。
 fn filter_ai_pool(candidates: &[Candidate]) -> Vec<Candidate> {
     candidates
         .iter()
@@ -388,6 +389,7 @@ mod tests {
         rows: Vec<StockRow>,
         existing: Vec<String>,
         saved: RefCell<Vec<(String, String, Vec<Pick>)>>,
+        snapshots: RefCell<Vec<Vec<String>>>,
         asked_phrases: RefCell<Vec<String>>,
         themes: Vec<(String, String)>,
         saved_how: RefCell<Vec<(Source, bool)>>,
@@ -418,6 +420,9 @@ mod tests {
             Ok(self.existing.iter().any(|d| d == date))
         }
         async fn begin(&self, a: &Attempt<'_>) -> Result<i64, PortError> {
+            self.snapshots
+                .borrow_mut()
+                .push(a.candidates.iter().map(|r| r.code.clone()).collect());
             self.attempts
                 .borrow_mut()
                 .push((a.date.into(), a.model.into(), a.manual));
@@ -653,6 +658,7 @@ mod tests {
                 .collect(),
             existing: vec![],
             saved: RefCell::new(vec![]),
+            snapshots: RefCell::new(vec![]),
             asked_phrases: RefCell::new(vec![]),
             themes: vec![],
             saved_how: RefCell::new(vec![]),
@@ -790,6 +796,85 @@ mod tests {
             !seen.iter().any(|c| c.stock.code == "5000"),
             "評価点5の銘柄がAIに渡った"
         );
+        let saved = repo.saved.borrow();
+        assert_eq!(saved.len(), 1);
+        assert!(
+            saved[0].2.iter().all(|p| {
+                let stock = repo.rows.iter().find(|r| r.code == p.code).unwrap();
+                quality_score(stock).total() >= MIN_AI_QUALITY_SCORE
+            }),
+            "保存された候補に6未満が混ざった"
+        );
+        assert!(
+            saved[0].2.iter().all(|p| p.code != "5000"),
+            "評価点5の銘柄が保存された"
+        );
+        let snapshots = repo.snapshots.borrow();
+        assert!(!snapshots.is_empty(), "beginが呼ばれていない");
+        assert!(
+            snapshots.iter().all(|codes| {
+                codes.iter().all(|code| {
+                    let stock = repo.rows.iter().find(|r| r.code == *code).unwrap();
+                    quality_score(stock).total() >= MIN_AI_QUALITY_SCORE
+                })
+            }),
+            "保存した入力に6未満が混ざった: {:?}",
+            snapshots.iter().map(|c| c.join(",")).collect::<Vec<_>>()
+        );
+        assert!(
+            snapshots.iter().flatten().all(|code| code != "5000"),
+            "評価点5の銘柄が保存された"
+        );
+    }
+
+    #[test]
+    fn saves_with_exactly_five_candidates_meeting_the_quality_floor() {
+        let mut repo = fake(run("succeeded", NOW - 3600), 6);
+        // 1本を評価点5に下げる。6以上はちょうど5件なので保存する。
+        for r in repo.rows.iter_mut().take(1) {
+            r.per = Some(15.0);
+            r.financial_quality = None;
+            r.profit_uptrend = None;
+            r.consecutive_increases = None;
+            r.dividend_growth = None;
+        }
+        let out = block_on(generate(&repo, &echo(), NOW)).unwrap();
+        assert!(matches!(out, Outcome::Saved { .. }), "{out:?}");
+        let saved = repo.saved.borrow();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].2.len(), MIN_PICKS);
+    }
+
+    #[test]
+    fn financial_unavailable_bank_and_unknown_sector_rank_first_but_are_excluded() {
+        let mut repo = fake(run("succeeded", NOW - 3600), 30);
+        for (i, sector) in [(0usize, Some("銀行業")), (1usize, None)] {
+            let r = &mut repo.rows[i];
+            r.sector33 = sector.map(str::to_owned);
+            r.per = Some(15.0);
+            r.financial_quality = None;
+            r.profit_uptrend = None;
+            r.consecutive_increases = None;
+            r.dividend_growth = None;
+        }
+        let ai = echo();
+        let out = block_on(generate(&repo, &ai, NOW)).unwrap();
+        assert!(matches!(out, Outcome::Saved { .. }), "{out:?}");
+        assert!(
+            ai.seen
+                .borrow()
+                .iter()
+                .all(|c| c.stock.code != "5000" && c.stock.code != "5001"),
+            "金融情報なしの銀行/業種不明がAIに渡った"
+        );
+        let saved = repo.saved.borrow();
+        assert!(
+            saved[0]
+                .2
+                .iter()
+                .all(|p| p.code != "5000" && p.code != "5001"),
+            "金融情報なしの銀行/業種不明が保存された"
+        );
     }
 
     #[test]
@@ -807,6 +892,7 @@ mod tests {
         let out = block_on(generate(&repo, &ai, NOW)).unwrap();
         assert!(matches!(out, Outcome::Skipped(_)), "{out:?}");
         assert!(ai.seen.borrow().is_empty(), "AIを呼ぶ前に止める");
+        assert!(repo.attempts.borrow().is_empty(), "beginも呼ばない");
         assert!(repo.saved.borrow().is_empty());
     }
 
