@@ -46,6 +46,8 @@
 //!                           （数字を拾う仕組みより前に取り込んだ分。文章も R2 用に書き直す）
 //!   --refetch-business      新しい書類のあと、保存済みで「事業の内容」の文をまだ持っていない有報を取り直す
 //!                           （注目テーマの照合を始める前に取り込んだ分。数千通あるので数回に分かれる）
+//!   --refetch-company-profile
+//!                           会社概要の抽出版がない・古い株式の有報と、前回 type=1 の取得に失敗した有報を取り直す
 //!   R2 から消すファイルのキーは {raw-dir}/edinet-delete.txt に1行ずつ書く（ワークフローが消す）
 //!
 //! sync-reit のオプション（--from / --until / --rate / --max-minutes / --raw-dir は sync-jq と同じ）:
@@ -107,6 +109,7 @@ struct Args {
     refill_prices: bool,
     refetch_doe: bool,
     refetch_business: bool,
+    refetch_company_profile: bool,
     refill_forecasts: bool,
     out: Option<String>,
     rag: adapter_batch::reit_rag::StageOptions,
@@ -133,6 +136,7 @@ fn parse_args() -> Result<Args, String> {
         refill_prices: false,
         refetch_doe: false,
         refetch_business: false,
+        refetch_company_profile: false,
         refill_forecasts: false,
         out: None,
         rag: adapter_batch::reit_rag::StageOptions {
@@ -152,6 +156,7 @@ fn parse_args() -> Result<Args, String> {
             "--refill-prices" => a.refill_prices = true,
             "--refetch-doe" => a.refetch_doe = true,
             "--refetch-business" => a.refetch_business = true,
+            "--refetch-company-profile" => a.refetch_company_profile = true,
             "--refill-forecasts" => a.refill_forecasts = true,
             "--from" => a.from = Some(date(val()?)?),
             "--until" => a.until = Some(date(val()?)?),
@@ -413,6 +418,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
     (
         "0029_price_change",
         include_str!("../../../migrations/0029_price_change.sql"),
+    ),
+    (
+        "0030_company_profile",
+        include_str!("../../../migrations/0030_company_profile.sql"),
     ),
 ];
 
@@ -953,12 +962,14 @@ async fn sync_edinet(args: Args) -> Result<(), String> {
     }
 
     // 2. 銘柄・種類ごとに最新の1通で、まだ持っていないものだけを取る
-    let current: HashSet<String> = store
-        .current_codes(&["stock", "reit"])
+    let stock_codes: HashSet<String> = store
+        .current_codes(&["stock"])
         .await
         .map_err(|e| e.0)?
         .into_iter()
         .collect();
+    let mut current: HashSet<String> = stock_codes.clone();
+    current.extend(store.current_codes(&["reit"]).await.map_err(|e| e.0)?);
     if current.is_empty() {
         return Err("no listed codes; run sync-master first".into());
     }
@@ -998,7 +1009,7 @@ async fn sync_edinet(args: Args) -> Result<(), String> {
             );
             break;
         }
-        match fetch_doc(&ed, &raw_dir, doc).await {
+        match fetch_doc(&ed, &raw_dir, doc, stock_codes.contains(&doc.code)).await {
             Ok(e) => pending.push(e),
             Err(FetchError::Unreadable(e)) => {
                 println!("sync-edinet: skip {} {}: {e}", doc.code, doc.doc_id);
@@ -1043,6 +1054,7 @@ async fn sync_edinet(args: Args) -> Result<(), String> {
         refetch(
             &ed,
             &store,
+            &stock_codes,
             &raw_dir,
             now,
             started,
@@ -1060,12 +1072,31 @@ async fn sync_edinet(args: Args) -> Result<(), String> {
         refetch(
             &ed,
             &store,
+            &stock_codes,
             &raw_dir,
             now,
             started,
             deadline,
             &docs,
             "business text",
+        )
+        .await?;
+    }
+    if args.refetch_company_profile {
+        let docs = store
+            .edinet_docs_for_company_profile_refetch()
+            .await
+            .map_err(|e| e.0)?;
+        refetch(
+            &ed,
+            &store,
+            &stock_codes,
+            &raw_dir,
+            now,
+            started,
+            deadline,
+            &docs,
+            "company profile",
         )
         .await?;
     }
@@ -1076,6 +1107,7 @@ async fn sync_edinet(args: Args) -> Result<(), String> {
     refetch(
         &ed,
         &store,
+        &stock_codes,
         &raw_dir,
         now,
         started,
@@ -1093,6 +1125,7 @@ async fn sync_edinet(args: Args) -> Result<(), String> {
 async fn refetch(
     ed: &EdinetClient,
     store: &d1::D1Store,
+    stock_codes: &HashSet<String>,
     raw_dir: &std::path::Path,
     now: i64,
     started: Instant,
@@ -1111,7 +1144,7 @@ async fn refetch(
             println!("sync-edinet: time limit reached; refetch the rest next time");
             break;
         }
-        match fetch_doc(ed, raw_dir, doc).await {
+        match fetch_doc(ed, raw_dir, doc, stock_codes.contains(&doc.code)).await {
             Ok(e) => pending.push(e),
             // 前は読めた書類でも、読めなければ飛ばす（行はそのまま残る）
             Err(FetchError::Unreadable(e)) => {
@@ -1159,13 +1192,15 @@ async fn fetch_doc(
     ed: &EdinetClient,
     raw_dir: &std::path::Path,
     doc: &DocRef,
+    company_profile: bool,
 ) -> Result<EdinetDoc, FetchError> {
     let zip = ed
         .fetch_csv_zip(&doc.doc_id)
         .await
         .map_err(|e| FetchError::Stop(e.0))?;
-    let sections =
-        adapter_batch::edinet::sections_from_zip(&zip).map_err(|e| FetchError::Unreadable(e.0))?;
+    let rows =
+        adapter_batch::edinet::read_csv_from_zip(&zip).map_err(|e| FetchError::Unreadable(e.0))?;
+    let sections = adapter_batch::edinet::sections(&rows);
     let refs: Vec<(domain::disclosure::Section, &str)> =
         sections.iter().map(|(s, t)| (*s, t.as_str())).collect();
     let signals = domain::disclosure::detect(&refs);
@@ -1184,12 +1219,34 @@ async fn fetch_doc(
         .map(|(_, t)| domain::theme::business_excerpt(t))
         .unwrap_or_default();
     let financial_quality = (doc.kind == domain::disclosure::DocKind::Annual)
-        .then(|| {
-            adapter_batch::edinet::read_csv_from_zip(&zip)
-                .map(|rows| adapter_batch::stock_financial_quality::extract(&rows, doc))
-        })
-        .transpose()
-        .map_err(|e| FetchError::Unreadable(e.0))?;
+        .then(|| adapter_batch::stock_financial_quality::extract(&rows, doc));
+    let mut shareholder_benefit_status = None;
+    let mut shareholder_benefit_text = None;
+    let mut segments_json = None;
+    let mut company_profile_version = None;
+    if company_profile && doc.kind == domain::disclosure::DocKind::Annual {
+        let benefit = adapter_batch::company_profile::extract_shareholder_benefit(&rows);
+        shareholder_benefit_status = Some(benefit.status);
+        shareholder_benefit_text = benefit.text;
+        let segments = match ed.fetch_ixbrl_zip(&doc.doc_id).await {
+            Ok(xbrl_zip) => {
+                adapter_batch::company_profile::extract_segments_from_xbrl_zip(&xbrl_zip)
+            }
+            Err(e) => {
+                println!(
+                    "{} {}: company profile xbrl fetch failed: {}",
+                    doc.code, doc.doc_id, e.0
+                );
+                adapter_batch::company_profile::segments_fetch_failed()
+            }
+        };
+        company_profile_version = (segments.unavailable_reason.as_deref() != Some("fetch_failed"))
+            .then_some(adapter_batch::company_profile::COMPANY_PROFILE_VERSION);
+        segments_json = Some(segments.json);
+    }
+    let segments_value = segments_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
     let body = serde_json::json!({
         "financial_quality": financial_quality,
         "source": "EDINET",
@@ -1199,6 +1256,11 @@ async fn fetch_doc(
         "submitted": doc.submitted.to_string(),
         "period_end": doc.period_end.map(|d| d.to_string()),
         "sections": sections.iter().map(|(s, t)| (s.key().to_string(), serde_json::Value::from(t.as_str()))).collect::<serde_json::Map<_, _>>(),
+        "shareholder_benefit": shareholder_benefit_status.as_ref().map(|status| serde_json::json!({
+            "status": status,
+            "text": shareholder_benefit_text,
+        })),
+        "segments": segments_value,
         "signals": {
             "progressive_dividend": signals.progressive,
             "no_dividend_cut": signals.no_cut,
@@ -1245,6 +1307,10 @@ async fn fetch_doc(
         doc: doc.clone(),
         signals,
         business_text,
+        shareholder_benefit_status,
+        shareholder_benefit_text,
+        segments_json,
+        company_profile_version,
     })
 }
 
@@ -1288,7 +1354,7 @@ async fn sync_edinet_dry_run(args: &Args, path: &str) -> Result<(), String> {
     let mut docs = vec![];
     for doc in plan.fetch.iter().take(args.limit) {
         docs.push(
-            fetch_doc(&ed, &raw_dir, doc)
+            fetch_doc(&ed, &raw_dir, doc, true)
                 .await
                 .map_err(|e| format!("{} {}: {e}", doc.code, doc.doc_id))?,
         );

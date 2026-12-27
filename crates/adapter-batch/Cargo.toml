@@ -16,6 +16,7 @@ tokio = { version = "1", features = ["time"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 # 生データの gzip（zip の deflate が既に依存しているので追加のクレートは増えない）
 flate2 = "1"
+quick-xml = "0.32.0"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros"] }

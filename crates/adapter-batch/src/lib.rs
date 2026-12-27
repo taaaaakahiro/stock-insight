@@ -1,6 +1,7 @@
 //! バッチ用のインフラ層: J-Quants・EDINET・JPX・D1 との接続。
 
 pub mod ai_rest;
+pub mod company_profile;
 pub mod d1;
 pub mod d1_recommend;
 pub mod edinet;

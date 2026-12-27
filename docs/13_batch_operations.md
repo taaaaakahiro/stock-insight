@@ -15,7 +15,7 @@
 | guard | `should-run` で当日の実行可否を判定。probe指定時はスキップ |
 | prepare | マイグレーション、JPX銘柄マスタ同期 |
 | jquants | 株価・分割・財務・予想の同期、`compute --label daily`、`evaluate-recommendations`、原本をR2へ保存 |
-| edinet | 配当方針・事業内容を同期、原本をR2へ保存し不要キーを削除 |
+| edinet | 配当方針・事業内容・会社概要（株主優待・売上構成）を同期、原本をR2へ保存し不要キーを削除 |
 | refresh-dividends | jquants・edinet完了後に `compute --label dividend` |
 
 prepare後のJ-Quants・EDINET取得は並列。computeが書く `batch_runs` の成功は、EDINET取得・R2アップロードや別workflowのREIT処理の成功を示すものではない。
@@ -42,6 +42,7 @@ gh workflow run daily-batch --repo taaaaakahiro/stock-insight -f force=true
 | `refill_forecasts` | false。配当予想の履歴を再取得（CLI既定は直近366日） |
 | `refetch_doe` | false。方針数値の追加取得が必要なEDINET書類を再取得 |
 | `refetch_business` | false。事業内容のない有報を再取得 |
+| `refetch_company_profile` | false。会社概要の抽出版がない・古い株式の有報と、type=1取得に失敗した有報を再取得 |
 
 銘柄コードを限定するworkflow入力はない。再取得は通常のジョブも動かす。`persist_every` を小さくすると履歴の書き直しが増える。
 
@@ -63,7 +64,7 @@ EDINETの原本は種類ごとに上書きし、削除対象キーをmanifestへ
 
 コマンド: `migrate`, `sync-master`, `sync-jq`, `sync-reit-forecast-pdfs`, `refill-reit-prices`, `sync-edinet`, `sync-reit`, `compute`, `compute-reit-scores`, `import-reit-observations`, `should-run`, `reit-probe`, `reit-dump`, `evaluate-recommendations`, `reit-rag`, `quality-report`, `generate-recommendations`。
 
-オプション: `--dry-run <file>`, `--from-file <file>`, `--label <英数字>`, `--force`, `--from <YYYY-MM-DD>`, `--until <YYYY-MM-DD>`, `--rate <回/分>`, `--max-minutes`, `--persist-every`, `--raw-dir`, `--limit`, `--out`, `--run-id`, `--shard`, `--shards`, `--stage`, `--refill-prices`, `--refill-forecasts`, `--refetch-doe`, `--refetch-business`。各コマンドで使用するオプションはmain.rsの該当処理を参照する。すべてのオプションがすべてのコマンドに作用するわけではない。
+オプション: `--dry-run <file>`, `--from-file <file>`, `--label <英数字>`, `--force`, `--from <YYYY-MM-DD>`, `--until <YYYY-MM-DD>`, `--rate <回/分>`, `--max-minutes`, `--persist-every`, `--raw-dir`, `--limit`, `--out`, `--run-id`, `--shard`, `--shards`, `--stage`, `--refill-prices`, `--refill-forecasts`, `--refetch-doe`, `--refetch-business`, `--refetch-company-profile`。各コマンドで使用するオプションはmain.rsの該当処理を参照する。すべてのオプションがすべてのコマンドに作用するわけではない。
 
 停止する場合はGitHub側のscheduleを対象にする。アプリの管理者権限だけではバッチ・基盤を操作できない。
 
