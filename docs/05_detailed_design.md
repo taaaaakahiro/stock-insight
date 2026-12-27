@@ -51,4 +51,6 @@ ETagはアプリ版・データ版から作る弱いETag。一致する `If-None
 
 不明な判定は警告に置き換えない。主サイン数の降順、参考サイン数の降順、コード昇順で表示する。閾値の個別設定・売買・通知は行わない。
 
+主サインが1つ以上ある銘柄の件数をタブのバッジに出す（[画面仕様](04_basic_design.md)）。件数は `rows` の主サインから数え、指標のない登録コードは含めない。画面の読み込み時と登録・解除のたびに `/api/portfolio` を取り直して更新する。
+
 実装: [portfolio domain](../crates/domain/src/portfolio.rs)、[portfolio usecase](../crates/usecase/src/portfolio.rs)。
