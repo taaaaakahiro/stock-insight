@@ -347,6 +347,9 @@ export function RecommendPage({ me }: { me: Me }) {
               <li>
                 評価・財務状況・増配の余地・増配率などで上位20件を並べ、その中からAIが最大10件を選んで順位を付けている。
               </li>
+              <li>
+                AIの母集団は評価点（0-10）が6以上の銘柄だけ。6未満はAIに渡さず、レコメンドにもならない。
+              </li>
             </ul>
           </details>
           <ol className="flex flex-col gap-3">

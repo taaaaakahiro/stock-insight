@@ -7,7 +7,8 @@ use crate::PortError;
 use domain::calendar::batch_date;
 use domain::dividend_policy::{PolicyGap, PolicyLevel};
 use domain::recommend::{
-    select_candidates, validate_reranked, Candidate, Grade, Pick, RawPick, RERANK_POOL,
+    select_candidates, validate_reranked, Candidate, Grade, Pick, RawPick, MIN_AI_QUALITY_SCORE,
+    MIN_PICKS, RERANK_POOL,
 };
 
 /// 保存した1日分
@@ -144,8 +145,8 @@ pub fn candidate_of(r: &StockRow, themed: bool) -> Candidate {
     }
 }
 
-/// ルールによる候補の絞り込みと順位づけ（株式だけ）。先頭から RERANK_POOL 件を AI の並べ替え
-/// 母集団にする（画面に出るのはその中から AI が選んだ PICK_COUNT 件まで）。`themes` は (コード, テーマ名) の列
+/// ルールによる候補の絞り込みと順位づけ（株式だけ）。AIに渡す上位 RERANK_POOL 件への
+/// 切り詰めは build_and_save で行う（ここでは全候補をルール順で返す）。`themes` は (コード, テーマ名) の列
 pub fn candidates_of(rows: &[StockRow], themes: &[(String, String)]) -> Vec<Candidate> {
     let all: Vec<Candidate> = rows
         .iter()
@@ -243,6 +244,17 @@ pub async fn regenerate<R: RecommendRepository, A: Recommender>(
     build_and_save(repo, ai, &date, &run.run_id, now, Source::Manual).await
 }
 
+/// ルール候補から、評価点（0-10）が下限以上のものだけを残す。評価点は推薦時の
+/// 財務加点の合計で、6未満の銘柄はAIの選択肢にせず、保存される候補・公開
+/// レコメンドからも外す。
+fn filter_ai_pool(candidates: &[Candidate]) -> Vec<Candidate> {
+    candidates
+        .iter()
+        .filter(|c| c.quality_score >= MIN_AI_QUALITY_SCORE)
+        .cloned()
+        .collect()
+}
+
 /// 候補を絞って評価を付け、上位 RERANK_POOL 件を AI に渡して並べ替えと理由を受け、保存する
 /// （generate と regenerate の共通部分）。公開順位は AI の返答順、評価はルールのまま
 async fn build_and_save<R: RecommendRepository, A: Recommender>(
@@ -255,9 +267,13 @@ async fn build_and_save<R: RecommendRepository, A: Recommender>(
 ) -> Result<Outcome, PortError> {
     let rows = repo.candidates().await?;
     let themes = repo.themes().await?;
-    let mut picks = candidates_of(&rows, &themes);
-    if picks.is_empty() {
-        return Ok(Outcome::Skipped("no candidates".into()));
+    // AIの母集団は評価点6以上の候補だけ。6未満はAIに渡さず、公開レコメンドにもならない。
+    let mut picks = filter_ai_pool(&candidates_of(&rows, &themes));
+    if picks.len() < MIN_PICKS {
+        return Ok(Outcome::Skipped(format!(
+            "only {} candidates with quality score >= {MIN_AI_QUALITY_SCORE} (need {MIN_PICKS})",
+            picks.len()
+        )));
     }
     // 比較に使う上位50候補を、ルール順位と当日の指標ごと固定する。
     let snapshots: Vec<StockRow> = picks
@@ -373,6 +389,7 @@ mod tests {
         rows: Vec<StockRow>,
         existing: Vec<String>,
         saved: RefCell<Vec<(String, String, Vec<Pick>)>>,
+        snapshots: RefCell<Vec<Vec<String>>>,
         asked_phrases: RefCell<Vec<String>>,
         themes: Vec<(String, String)>,
         saved_how: RefCell<Vec<(Source, bool)>>,
@@ -403,6 +420,9 @@ mod tests {
             Ok(self.existing.iter().any(|d| d == date))
         }
         async fn begin(&self, a: &Attempt<'_>) -> Result<i64, PortError> {
+            self.snapshots
+                .borrow_mut()
+                .push(a.candidates.iter().map(|r| r.code.clone()).collect());
             self.attempts
                 .borrow_mut()
                 .push((a.date.into(), a.model.into(), a.manual));
@@ -569,14 +589,76 @@ mod tests {
         }
     }
 
+    /// 評価点6・3段階評価「注目」の基準行。財務データはあるが、増配の根拠と
+    /// 配当余力は付けない（quality の dividend は0、earnings は1）。
+    fn base_quality(r: &mut StockRow) {
+        use domain::financial_quality::FinancialQuality;
+        r.sector33 = Some("情報・通信業".into());
+        r.per = Some(8.0);
+        r.financial_quality = Some(FinancialQuality {
+            cash: Some(100.0),
+            debt: Some(0.0),
+            liabilities: Some(10.0),
+            assets: Some(150.0),
+            equity: Some(140.0),
+            operating_cf: Some(100.0),
+            positive_operating_cf_3y: Some(false),
+            investing_cf: Some(-80.0),
+            dividends_paid: Some(100.0),
+            evidence_json: String::new(),
+        });
+        r.payout_ratio = None;
+        r.no_loss_years = Some(true);
+        r.profit_uptrend = None;
+        r.consecutive_increases = None;
+        r.dividend_growth = None;
+    }
+
+    /// 評価点5（財務0・稼ぐ力3・配当0・割安2）だが、増配の根拠と業績の質で
+    /// 「強く推奨」になる行。下限のフィルタがないとAIの先頭に入る。
+    fn low_quality_strong(code: &str) -> StockRow {
+        let mut r = row(code, 0.03, true);
+        use domain::financial_quality::FinancialQuality;
+        r.sector33 = Some("情報・通信業".into());
+        r.per = Some(8.0);
+        r.financial_quality = Some(FinancialQuality {
+            cash: Some(0.0),
+            debt: Some(1000.0),
+            liabilities: Some(1000.0),
+            assets: Some(1000.0),
+            equity: Some(0.0),
+            operating_cf: Some(0.0),
+            positive_operating_cf_3y: Some(true),
+            investing_cf: Some(-50.0),
+            dividends_paid: Some(100.0),
+            evidence_json: String::new(),
+        });
+        r.payout_ratio = None;
+        r.no_loss_years = Some(true);
+        r.profit_uptrend = Some(true);
+        r.op_growth_q = Some(0.1);
+        r.op_growth_ttm = Some(0.05);
+        r.profit_one_off = Some(false);
+        r.consecutive_increases = Some(3);
+        r.dividend_growth = Some(0.1);
+        r.doe = Some(0.02);
+        r.doe_floor = Some(0.03);
+        r
+    }
+
     fn fake(run: Option<DataStatus>, n: usize) -> Fake {
         Fake {
             run,
             rows: (0..n)
-                .map(|i| row(&format!("{}", 5000 + i), 0.03, i % 2 == 0))
+                .map(|i| {
+                    let mut r = row(&format!("{}", 5000 + i), 0.03, i % 2 == 0);
+                    base_quality(&mut r);
+                    r
+                })
                 .collect(),
             existing: vec![],
             saved: RefCell::new(vec![]),
+            snapshots: RefCell::new(vec![]),
             asked_phrases: RefCell::new(vec![]),
             themes: vec![],
             saved_how: RefCell::new(vec![]),
@@ -661,6 +743,160 @@ mod tests {
     }
 
     #[test]
+    fn ai_pool_keeps_only_quality_six_and_above() {
+        let candidates: Vec<Candidate> = vec![
+            Candidate {
+                code: "1".into(),
+                quality_score: 5,
+                ..Default::default()
+            },
+            Candidate {
+                code: "2".into(),
+                quality_score: 6,
+                ..Default::default()
+            },
+            Candidate {
+                code: "3".into(),
+                quality_score: 10,
+                ..Default::default()
+            },
+            Candidate {
+                code: "4".into(),
+                quality_score: 0,
+                ..Default::default()
+            },
+        ];
+        let filtered = filter_ai_pool(&candidates);
+        assert_eq!(
+            filtered.iter().map(|c| c.code.as_str()).collect::<Vec<_>>(),
+            vec!["2", "3"],
+            "6未満を落とし、残りはルール順を保つ"
+        );
+    }
+
+    #[test]
+    fn ai_never_sees_candidates_below_the_quality_floor() {
+        let mut repo = fake(run("succeeded", NOW - 3600), 30);
+        // 5000 は評価点5だが「強く推奨」。フィルタがないとAIの先頭になる。
+        repo.rows[0] = low_quality_strong("5000");
+        let ai = echo();
+        let out = block_on(generate(&repo, &ai, NOW)).unwrap();
+        assert!(matches!(out, Outcome::Saved { .. }), "{out:?}");
+        let seen = ai.seen.borrow();
+        assert_eq!(seen.len(), RERANK_POOL);
+        assert!(
+            seen.iter()
+                .all(|c| quality_score(&c.stock).total() >= MIN_AI_QUALITY_SCORE),
+            "評価点6未満がAIに渡った: {:?}",
+            seen.iter()
+                .map(|c| (c.stock.code.clone(), quality_score(&c.stock).total()))
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            !seen.iter().any(|c| c.stock.code == "5000"),
+            "評価点5の銘柄がAIに渡った"
+        );
+        let saved = repo.saved.borrow();
+        assert_eq!(saved.len(), 1);
+        assert!(
+            saved[0].2.iter().all(|p| {
+                let stock = repo.rows.iter().find(|r| r.code == p.code).unwrap();
+                quality_score(stock).total() >= MIN_AI_QUALITY_SCORE
+            }),
+            "保存された候補に6未満が混ざった"
+        );
+        assert!(
+            saved[0].2.iter().all(|p| p.code != "5000"),
+            "評価点5の銘柄が保存された"
+        );
+        let snapshots = repo.snapshots.borrow();
+        assert!(!snapshots.is_empty(), "beginが呼ばれていない");
+        assert!(
+            snapshots.iter().all(|codes| {
+                codes.iter().all(|code| {
+                    let stock = repo.rows.iter().find(|r| r.code == *code).unwrap();
+                    quality_score(stock).total() >= MIN_AI_QUALITY_SCORE
+                })
+            }),
+            "保存した入力に6未満が混ざった: {:?}",
+            snapshots.iter().map(|c| c.join(",")).collect::<Vec<_>>()
+        );
+        assert!(
+            snapshots.iter().flatten().all(|code| code != "5000"),
+            "評価点5の銘柄が保存された"
+        );
+    }
+
+    #[test]
+    fn saves_with_exactly_five_candidates_meeting_the_quality_floor() {
+        let mut repo = fake(run("succeeded", NOW - 3600), 6);
+        // 1本を評価点5に下げる。6以上はちょうど5件なので保存する。
+        for r in repo.rows.iter_mut().take(1) {
+            r.per = Some(15.0);
+            r.financial_quality = None;
+            r.profit_uptrend = None;
+            r.consecutive_increases = None;
+            r.dividend_growth = None;
+        }
+        let out = block_on(generate(&repo, &echo(), NOW)).unwrap();
+        assert!(matches!(out, Outcome::Saved { .. }), "{out:?}");
+        let saved = repo.saved.borrow();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].2.len(), MIN_PICKS);
+    }
+
+    #[test]
+    fn financial_unavailable_bank_and_unknown_sector_rank_first_but_are_excluded() {
+        let mut repo = fake(run("succeeded", NOW - 3600), 30);
+        for (i, sector) in [(0usize, Some("銀行業")), (1usize, None)] {
+            let r = &mut repo.rows[i];
+            r.sector33 = sector.map(str::to_owned);
+            r.per = Some(15.0);
+            r.financial_quality = None;
+            r.profit_uptrend = None;
+            r.consecutive_increases = None;
+            r.dividend_growth = None;
+        }
+        let ai = echo();
+        let out = block_on(generate(&repo, &ai, NOW)).unwrap();
+        assert!(matches!(out, Outcome::Saved { .. }), "{out:?}");
+        assert!(
+            ai.seen
+                .borrow()
+                .iter()
+                .all(|c| c.stock.code != "5000" && c.stock.code != "5001"),
+            "金融情報なしの銀行/業種不明がAIに渡った"
+        );
+        let saved = repo.saved.borrow();
+        assert!(
+            saved[0]
+                .2
+                .iter()
+                .all(|p| p.code != "5000" && p.code != "5001"),
+            "金融情報なしの銀行/業種不明が保存された"
+        );
+    }
+
+    #[test]
+    fn skips_when_fewer_than_five_candidates_meet_the_quality_floor() {
+        let mut repo = fake(run("succeeded", NOW - 3600), 6);
+        // 2本を評価点5以下に下げる。6以上は4本だけなので生成しない。
+        for r in repo.rows.iter_mut().take(2) {
+            r.per = Some(15.0);
+            r.financial_quality = None;
+            r.profit_uptrend = None;
+            r.consecutive_increases = None;
+            r.dividend_growth = None;
+        }
+        let ai = echo();
+        let out = block_on(generate(&repo, &ai, NOW)).unwrap();
+        assert!(matches!(out, Outcome::Skipped(_)), "{out:?}");
+        assert!(ai.seen.borrow().is_empty(), "AIを呼ぶ前に止める");
+        assert!(repo.attempts.borrow().is_empty(), "beginも呼ばない");
+        assert!(repo.saved.borrow().is_empty());
+    }
+
+    #[test]
     fn skips_when_batch_failed_or_old_or_done() {
         let skipped = |repo: &Fake| {
             matches!(
@@ -700,9 +936,18 @@ mod tests {
         assert!(block_on(generate(&repo, &broken, NOW)).is_err());
         assert!(repo.saved.borrow().is_empty());
 
-        // 候補が MIN_PICKS 未満なら AI の答えも足りず、保存しない
-        let few = fake(run("succeeded", NOW - 3600), 4);
-        assert!(block_on(generate(&few, &echo(), NOW)).is_err());
+        // 候補は5件以上でも、AIの有効な答えが MIN_PICKS 未満なら保存しない
+        let few = fake(run("succeeded", NOW - 3600), 6);
+        let short = FixedAi(
+            ["5000", "5001", "5002", "5003"]
+                .iter()
+                .map(|code| RawPick {
+                    code: (*code).into(),
+                    reason: "r".into(),
+                })
+                .collect(),
+        );
+        assert!(block_on(generate(&few, &short, NOW)).is_err());
         assert!(few.saved.borrow().is_empty());
     }
 
