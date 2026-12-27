@@ -1,6 +1,6 @@
 # 08 指標の取得元と計算式
 
-一覧・詳細に出す各指標が、どの API のどの項目から、どう計算されているかの一覧。取得元は J-Quants API V2、EDINET API v2（配当方針・事業内容・REIT有報）と JPX の上場銘柄一覧。Yahoo Finance は使わない。
+一覧・詳細に出す各指標が、どの API のどの項目から、どう計算されているかの一覧。取得元は J-Quants API V2、EDINET API v2（配当方針・事業内容・株主優待・売上構成・REIT有報）と JPX の上場銘柄一覧。Yahoo Finance は使わない。
 
 ## 取得元の API
 
@@ -11,7 +11,7 @@
 | 上場銘柄一覧 | JPX `data_j.xlsx` | 日次バッチの最初に全件 | D1 `stocks`（名称・種類・市場・33業種・規模区分） |
 | 祝日 | 内閣府 `syukujitsu.csv` | バッチ起動時 | 休場日判定・レコメンド成績・REITセクター期間の計算 |
 | 書類一覧 | EDINET `GET /api/v2/documents.json?date=YYYY-MM-DD&type=2` | 日付指定で全社分（1日1回）。配当方針取得では有報（`docTypeCode=120`）と半期報告書（`160`）で、CSV があり取下げでないものだけ。訂正（130・170）は使わない | 保存しない（取る書類を選ぶだけ） |
-| 書類 | EDINET `GET /api/v2/documents/<docID>?type=5` | 銘柄・種類ごとに最新の1通だけ、まだ持っていないものを取る | 文章: R2 `edinet/<コード>/annual.json.gz`・`semiannual.json.gz`（新しい書類で上書き）。手がかり: D1 `edinet_docs`（1銘柄・1種類1行） |
+| 書類 | EDINET `GET /api/v2/documents/<docID>?type=5`。売上構成を読む有報ではコンテキスト・値・ラベルのため `type=1` も使う | 銘柄・種類ごとに最新の1通だけ、まだ持っていないものを取る | 文章: R2 `edinet/<コード>/annual.json.gz`・`semiannual.json.gz`（新しい書類で上書き）。手がかりと会社概要: D1 `edinet_docs`（1銘柄・1種類1行） |
 
 REITの借入・物件は[REIT仕様](09_reit_debt.md)、訂正監査・分析は[REIT分析](17_reit_analysis.md)の別経路で取得する。
 
@@ -155,7 +155,7 @@ DOE の下限と目標（`doe_floor`・`doe_goal`、比率は小数）は、DOE 
 
 数字は「2.5%から3.5%へ」なら新しいほう、「3〜4%」なら下限の数字、「従来の3.5%から」のように新しい値がなければ拾わない。20%を超える値は読み違いとして捨てる。1通の中で文ごとに違う値（従来の計画と新しい計画）があれば大きいほうを取り、下限（なければ目標）を拾った文を `doe_phrase` に残す。一覧・詳細では、有報と半期報告書のうち値が書かれた新しい書類の値を使う。
 
-再取得オプションは[バッチ運用](13_batch_operations.md)を参照。
+会社概要の抽出（企業説明・株主優待・売上構成）の要素名、判定、保存形式は[会社概要仕様](21_company_profile.md)を参照。再取得オプションは[バッチ運用](13_batch_operations.md)を参照。
 
 一覧の「累進配当・非減配の方針」の絞り込み（`dividend_policy=1`）とバッジは、有報か半期報告書のどちらかで `progressive_dividend` か `no_dividend_cut` が 1 の銘柄。バッジを押すと `/api/stocks/:code/edinet` から該当の文を読み込んで出す。
 

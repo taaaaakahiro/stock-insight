@@ -8,7 +8,7 @@
 |---|---|---|---|
 | `GET /api/me` | なし | `id, email, display_name, is_admin, role, permissions` | — |
 | `GET /api/stocks` | 下記クエリ | `rows, total, page, page_size` | 不正条件400 |
-| `GET /api/stocks/:code` | 銘柄コード | `stock, annual, quarters, yield_series, price_series, latest_disclosed` | 不正コード400、指標なし404 |
+| `GET /api/stocks/:code` | 銘柄コード | `stock, annual, quarters, yield_series, price_series, latest_disclosed, company_profile` | 不正コード400、指標なし404 |
 | `GET /api/stocks/:code/edinet` | 銘柄コード | `code, docs`（未取得は空配列） | 不正コード400 |
 | `GET /api/stocks/:code/reit` | 銘柄コード | REIT要約・詳細・履歴 | 不正コード400、未取得404 |
 | `GET /api/stocks/:code/reit-assessment` | 銘柄コード | REIT分析の公開版と `items` | 不正コード400、未生成・対象なしは空配列 |
@@ -81,7 +81,7 @@ J-REIT の `dividend` は1口当たりの年額（12か月分の会社予想を�
 
 `policy_gap` は `basis, policy, now, upside`。`reit` は `sector, period_end, floating_ratio, unknown_ratio, reprice_ratio, reprice_max_ratio, avg_rate, occupancy`。計算式は[指標仕様](08_indicator_sources.md)。
 
-- 銘柄詳細: `stock` は銘柄行。`annual` は新しい順で最大5期の財務と配当性向・営業利益率。`quarters` は古い順で最大20四半期の単独業績と前年同期比。系列は古い順の `[date, value]` 配列。`latest_disclosed` は数字のある最新本決算の開示日。
+- 銘柄詳細: `stock` は銘柄行。`annual` は新しい順で最大5期の財務と配当性向・営業利益率。`quarters` は古い順で最大20四半期の単独業績と前年同期比。系列は古い順の `[date, value]` 配列。`latest_disclosed` は数字のある最新本決算の開示日。`company_profile` は株式だけに返す最新有報の会社概要で、対象外・有報未取得ではnull。構造は `source`（書類ID・提出日・期末）、`business_text`、`shareholder_benefit`（`status` と `text`）、`segments`（`scope`、`revenue_basis`、`rows`、`unavailable_reason`）。未抽出の部分はnull。売上構成の金額は円、構成比は小数、欠損はnull。詳細は[会社概要仕様](21_company_profile.md)。
 - EDINET: `docs` の各要素に書類種類・ID・提出日・期末、配当方針フラグ、下限・目標・根拠文、`phrases` を返す。
 - REIT詳細: `code, doc_id, submitted, period_end, sector, balance, rate_mix, swap_notional, avg_rate, avg_years, reprice_1y, reprice_1y_max, property_count, leasable_m2, leased_m2, occupancy, checks, detail, history`。**このAPIの平均利率・稼働率は%値**であり、銘柄行の小数比率とは異なる。面積は㎡、金額は円。[REIT仕様](09_reit_debt.md)を参照。
 - status: `latest_run` は `run_id, started_at, finished_at, status, latest_price_date, latest_fin_date`。

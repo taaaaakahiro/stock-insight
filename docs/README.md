@@ -15,6 +15,7 @@
 | [REIT仕様](09_reit_debt.md) | 金利・借入・物件の解析と表示 |
 | [API仕様](10_api.md) | 全ルート、入力、応答、エラー、単位 |
 | [データモデル](11_data_model.md) | テーブル一覧、更新単位、保存形式、マイグレーション |
+| [会社概要](21_company_profile.md) | 企業説明、株主優待、売上構成の抽出・保存・表示 |
 | [AIレコメンド・テーマ](12_recommendations_and_themes.md) | 選定、説明生成、再生成、テーマ照合 |
 | [バッチ運用](13_batch_operations.md) | 起動条件、ジョブ、再取得、障害対応 |
 | [開発・検証](14_development_and_testing.md) | ローカル起動、モック認証、CI |
