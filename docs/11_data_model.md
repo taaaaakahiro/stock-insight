@@ -46,7 +46,7 @@
 |---|---|
 | `recommendations` | 株価日・順位。最新表示用の結果キャッシュ |
 | `recommendation_runs` | 試行ID。基準日・元バッチ・版・入力・応答・状態・公開時刻 |
-| `recommendation_candidates` | 試行ID・銘柄コード。当時の指標とルール順位、公開順位・評価・理由 |
+| `recommendation_candidates` | 試行ID・銘柄コード（評価点6以上）。当時の指標とルール順位、公開順位・評価・理由 |
 | `recommendation_tracking_meta` | キー。旧結果の移行済みマーカー |
 | `evaluation_market_data` | 観測ID。終値・分割係数・観測時刻。訂正は追記 |
 | `evaluation_batches` | 評価ID。価格基準日・暦・レポート・状態 |
