@@ -2,12 +2,14 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useS
 import { apiFetch, apiGet, type Portfolio } from "@/lib/api";
 import { useAuthState } from "@/lib/auth";
 
-// 登録した銘柄コードを画面全体で共有する（一覧の☆とポートフォリオのタブで同じものを見る）
+// 登録した銘柄コードと主の売りサイン件数を画面全体で共有する（一覧の☆とポートフォリオのタブで同じものを見る）
 type PortfolioState = {
   codes: ReadonlySet<string>;
   toggle: (code: string) => Promise<void>;
   /** 登録・解除のたびに増える。ポートフォリオの一覧を取り直す合図 */
   version: number;
+  /** 主の売りサインが出ている銘柄の件数。未取得・取得失敗のときは null */
+  signaledCount: number | null;
   error: string | null;
 };
 
@@ -17,13 +19,35 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
   const { getToken } = useAuthState();
   const [codes, setCodes] = useState<ReadonlySet<string>>(new Set());
   const [version, setVersion] = useState(0);
+  const [signaledCount, setSignaledCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const load = useCallback(
+    (signal?: AbortSignal) => {
+      apiGet<Portfolio>("/api/portfolio", getToken, signal)
+        .then((p) => {
+          setCodes(new Set(p.codes));
+          setSignaledCount(p.rows.filter((h) => h.signals.length > 0).length);
+        })
+        .catch(() => {
+          if (signal?.aborted) return;
+          setSignaledCount(null);
+          setError("ポートフォリオを読み込めませんでした。");
+        });
+    },
+    [getToken],
+  );
+
   useEffect(() => {
-    apiGet<Portfolio>("/api/portfolio", getToken)
-      .then((p) => setCodes(new Set(p.codes)))
-      .catch(() => setError("ポートフォリオを読み込めませんでした。"));
-  }, [getToken]);
+    const ctrl = new AbortController();
+    load(ctrl.signal);
+    return () => ctrl.abort();
+  }, [load]);
+
+  // 登録・解除のたびに取り直し、タブのバッジ（主サインの件数）を最新にする
+  useEffect(() => {
+    if (version > 0) load();
+  }, [version, load]);
 
   const toggle = useCallback(
     async (code: string) => {
@@ -50,7 +74,7 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <PortfolioContext.Provider value={{ codes, toggle, version, error }}>
+    <PortfolioContext.Provider value={{ codes, toggle, version, signaledCount, error }}>
       {children}
     </PortfolioContext.Provider>
   );
