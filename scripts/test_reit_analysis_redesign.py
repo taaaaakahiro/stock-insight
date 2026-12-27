@@ -26,6 +26,7 @@ for phrase in [
     "公開済み定量評価から3軸状態を固定する",
     "AIは固定された状態を変更できない",
     "監査対象の出典を含む定量指標は再採点まで採用しない",
+    "3軸外の成分出典が監査対象でも総合点を保留する",
     "長文の直後の引用候補も原文と一致する",
     "軸スコアの境界値は数学上の値で判定する",
     "画面は定量根拠と軸ごとの状態名を表示する",
@@ -39,6 +40,7 @@ check("定量指標IDを使う", "qmetric:" in rag, "qmetric evidence prefix is 
 check("AI応答状態を固定判定と照合する", "fixed axis status mismatch" in rag, "fixed-status validation is missing")
 check("文章生成プロンプトから出典原データを省く", "ai_axis_assessments" in rag, "compact AI axis input is missing")
 check("定量出典の監査保留を採用しない", "audit_hold" in rag and "quarantine_scoring_detail" in rag, "scoring audit quarantine is missing")
+check("全成分の出典を総合点の監査対象にする", "FROM reit_score_components WHERE run_id=?" in rag and "metric_key IN" not in rag and "if !AXIS_METRICS" not in rag, "non-axis scoring components are excluded before audit")
 check("軸スコア境界の丸め誤差を吸収する", "SCORE_EPSILON" in rag, "score threshold epsilon is missing")
 check("full modeでは定量評価公開後に入力確定する", "needs: [gate, build, preflight, reit-rag-archive, reit-scoring]" in workflow and "needs.reit-scoring.result == 'success'" in workflow, "reit-scoring dependency is missing")
 

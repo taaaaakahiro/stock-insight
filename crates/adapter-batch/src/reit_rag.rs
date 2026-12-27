@@ -295,6 +295,21 @@ fn quarantine_scoring_detail(detail: &Value, events: &[Value]) -> Value {
     detail
 }
 
+fn quantitative_snapshot(run: &Value, summary: &Value, detail: &Value) -> Value {
+    let mut quantitative = json!({"status":"ready","run_id":run["run_id"],"as_of_date":run["as_of_date"],"price_date":summary["price_date"]});
+    let audit_hold = detail["components"]
+        .as_array()
+        .is_some_and(|rows| rows.iter().any(|row| row["status"] == "audit_hold"));
+    if audit_hold {
+        quantitative["audit_hold"] = json!(true);
+    } else {
+        quantitative["total_score"] = summary["total_score"].clone();
+        quantitative["coverage_pct"] = summary["coverage_pct"].clone();
+        quantitative["rank_eligible"] = summary["rank_eligible"].clone();
+    }
+    quantitative
+}
+
 fn axis_red_flag(axis: &str, key: &str, value: f64) -> Option<&'static str> {
     match (axis, key) {
         ("income", "sale_dependence") if value >= 0.30 => Some("売却益等依存率が30%以上"),
@@ -1470,30 +1485,15 @@ async fn prepare(store: &D1Store, now: i64, max_minutes: u64) -> Result<String, 
                 .map_err(|_| err("invalid J-REIT scoring summary"))?;
             scoring_rows.insert(ticker, (summary, vec![]));
         }
-        let axis_keys: Vec<&str> = AXIS_METRICS
-            .iter()
-            .flat_map(|(_, metrics)| metrics.iter().map(|(key, _)| *key))
-            .collect();
-        let placeholders = axis_keys.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-        let mut params = vec![t(run_id)];
-        params.extend(axis_keys.iter().map(|key| t(*key)));
         let components = store
             .query(&stmt(
-                &format!(
-                    "SELECT ticker,metric_key,metric_value,percentile,status,source_ref FROM reit_score_components WHERE run_id=? AND metric_key IN ({placeholders})"
-                ),
-                params,
+                "SELECT ticker,metric_key,metric_value,percentile,status,source_ref FROM reit_score_components WHERE run_id=?",
+                vec![t(run_id)],
             ))
             .await?;
         for row in components {
             let ticker = string(&row, "ticker")?;
             let key = string(&row, "metric_key")?;
-            if !AXIS_METRICS
-                .iter()
-                .any(|(_, metrics)| metrics.iter().any(|(metric, _)| *metric == key))
-            {
-                continue;
-            }
             let source_ref: Value = match &row["source_ref"] {
                 Value::Null => Value::Null,
                 Value::String(raw) => serde_json::from_str(raw)
@@ -1563,19 +1563,8 @@ async fn prepare(store: &D1Store, now: i64, max_minutes: u64) -> Result<String, 
             .and_then(|run| scoring_rows.get(code).map(|row| (run, row)));
         let (quantitative, axis_assessments) = if let Some((run, (summary, components))) = scoring {
             let detail = quarantine_scoring_detail(&json!({"components":components}), &events);
-            let audit_hold = detail["components"]
-                .as_array()
-                .is_some_and(|rows| rows.iter().any(|row| row["status"] == "audit_hold"));
-            let mut quantitative = json!({"status":"ready","run_id":run["run_id"],"as_of_date":run["as_of_date"],"price_date":summary["price_date"]});
-            if audit_hold {
-                quantitative["audit_hold"] = json!(true);
-            } else {
-                quantitative["total_score"] = summary["total_score"].clone();
-                quantitative["coverage_pct"] = summary["coverage_pct"].clone();
-                quantitative["rank_eligible"] = summary["rank_eligible"].clone();
-            }
             (
-                quantitative,
+                quantitative_snapshot(run, summary, &detail),
                 build_axis_assessments(&detail, document_issue.is_some()),
             )
         } else {
@@ -2747,6 +2736,48 @@ assert c.execute("SELECT COUNT(*) FROM reit_rag_fts WHERE reit_rag_fts MATCH '�
             .unwrap()
             .iter()
             .any(|v| v.as_str().unwrap().contains("再確認中の定量指標")));
+    }
+
+    #[test]
+    fn non_axis_component_audit_withholds_only_snapshot_totals() {
+        let mut detail = scoring_detail(
+            "income",
+            &[
+                ("normalized_dpu_cagr", 0.03, 80.0),
+                ("affo_coverage", 1.2, 75.0),
+                ("sale_dependence", 0.0, 70.0),
+                ("same_noi_cagr", 0.02, 70.0),
+                ("ffo_cagr", 0.02, 70.0),
+                ("occupancy", 0.95, 70.0),
+            ],
+        );
+        detail["components"].as_array_mut().unwrap().push(json!({
+            "metric_key":"noi_variance",
+            "label":"NOI実効分散指数",
+            "metric_value":0.2,
+            "percentile":60.0,
+            "status":"scored",
+            "unit":"ratio",
+            "source_ref":[{
+                "data_kind":"derived",
+                "quality_flags":[],
+                "source_document_id":"S200",
+                "source_url":format!("{EDINET_PDF_PREFIX}S200.pdf")
+            }]
+        }));
+        let events = vec![json!({"docID":"S201","parentDocID":"S200","docTypeCode":"130"})];
+        let quarantined = quarantine_scoring_detail(&detail, &events);
+        let axes = build_axis_assessments(&quarantined, false);
+        assert_eq!(axes["income"]["status"], "positive");
+        assert_eq!(axes["income"]["coverage"], 1.0);
+
+        let run = json!({"run_id":"run-1","as_of_date":"2026-12-01"});
+        let summary = json!({"price_date":"2026-12-01","total_score":72.0,"coverage_pct":0.8,"rank_eligible":true});
+        let quantitative = quantitative_snapshot(&run, &summary, &quarantined);
+        assert_eq!(quantitative["audit_hold"], true);
+        assert!(quantitative["total_score"].is_null());
+        assert!(quantitative["coverage_pct"].is_null());
+        assert!(quantitative["rank_eligible"].is_null());
     }
 
     #[test]
