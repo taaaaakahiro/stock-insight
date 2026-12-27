@@ -97,13 +97,76 @@ fn classify_benefit(text: &str) -> &'static str {
         || flat == "なし"
         || flat == "なし。"
         || flat.starts_with("なし ");
-    let positive = ["贈呈", "進呈", "交付", "付与", "利用できる", "対象とする"]
+    let positive_words = ["贈呈", "進呈", "交付", "付与", "利用できる", "対象とする"];
+    let positive_in = |sentence: &str| {
+        positive_words.iter().any(|w| sentence.contains(w))
+            || (sentence.contains("基準日")
+                && (sentence.contains("株主優待") || sentence.contains("優待"))
+                && sentence.chars().any(|c| c.is_ascii_digit()))
+    };
+    let past_positive_in = |sentence: &str| {
+        [
+            "しておりました",
+            "していました",
+            "してきました",
+            "従来は",
+            "従来",
+            "これまで",
+        ]
         .iter()
-        .any(|w| flat.contains(w));
-    let conditions_and_content = flat.contains("基準日")
-        && (flat.contains("株主優待") || flat.contains("優待"))
-        && flat.chars().any(|c| c.is_ascii_digit());
-    match (negative, positive || conditions_and_content) {
+        .any(|w| sentence.contains(w))
+    };
+    let mut positive_current = false;
+    let mut positive_past = false;
+    // normalize_text は改行を空白へ畳む。多くの有報は文末の「。」で現行・過去を分けられる
+    for sentence in flat.split('。') {
+        if !positive_in(sentence) {
+            continue;
+        }
+        if past_positive_in(sentence) {
+            positive_past = true;
+        } else {
+            positive_current = true;
+        }
+    }
+    let successor_mentioned = [
+        "新制度",
+        "新たな制度",
+        "後継",
+        "今後は",
+        "今後も",
+        "引き続き",
+        "継続して",
+    ]
+    .iter()
+    .any(|w| flat.contains(w));
+    let positive = positive_current || positive_past;
+    let completed_abolition = [
+        "廃止いたしました",
+        "廃止しました",
+        "廃止となりました",
+        "廃止とさせていただきました",
+        "終了いたしました",
+        "終了しました",
+        "終了となりました",
+    ]
+    .iter()
+    .any(|w| flat.contains(w));
+    if completed_abolition {
+        // 過去の実績は現行制度に数えない。後継と分かる授予だけを現行制度とみなし、
+        // 現在形でも旧制度の説明と区別できないものは判定不能に残す
+        return if positive_current && successor_mentioned {
+            "present"
+        } else if positive_current {
+            "unknown"
+        } else {
+            "none"
+        };
+    }
+    if negative && !positive_current {
+        return "none";
+    }
+    match (negative, positive) {
         (true, false) => "none",
         (false, true) => "present",
         _ => "unknown",
@@ -1052,33 +1115,7 @@ fn build_segments(
             "missing_labels",
         ));
     }
-    if rows.iter().all(|r| r["revenue"].is_null()) {
-        return Ok(SegmentExtraction::unavailable(
-            Some(selected_scope),
-            "not_tagged",
-        ));
-    }
-    let total: f64 = rows.iter().filter_map(|r| r["revenue"].as_f64()).sum();
-    for r in &mut rows {
-        let ratio = if total != 0.0 {
-            r["revenue"].as_f64().map(|v| v / total)
-        } else {
-            None
-        };
-        r["revenue_ratio"] = ratio.map_or(Value::Null, |v| json!(v));
-    }
-    rows.sort_by(|a, b| {
-        let a_other = a["type"] == "other";
-        let b_other = b["type"] == "other";
-        a_other.cmp(&b_other).then_with(|| {
-            b["revenue"]
-                .as_f64()
-                .unwrap_or(f64::NEG_INFINITY)
-                .partial_cmp(&a["revenue"].as_f64().unwrap_or(f64::NEG_INFINITY))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-    });
-    // other メンバーが複数あるときは1行に合算する
+    // other メンバーが複数あるときは、構成比の分母を決める前に1行へ合算する
     let mut merged: Vec<Value> = vec![];
     for row in rows {
         if row["type"] == "other" {
@@ -1095,6 +1132,22 @@ fn build_segments(
         if let Value::Object(map) = r {
             map.remove("_sort_revenue");
         }
+    }
+    if merged.iter().all(|r| r["revenue"].is_null()) {
+        return Ok(SegmentExtraction::unavailable(
+            Some(selected_scope),
+            "not_tagged",
+        ));
+    }
+    // 表に残る行だけを分母にする。欠損を含む other の合算行は null 表示なので分母へ入れない
+    let total: f64 = merged.iter().filter_map(|r| r["revenue"].as_f64()).sum();
+    for r in &mut merged {
+        let ratio = if total != 0.0 {
+            r["revenue"].as_f64().map(|v| v / total)
+        } else {
+            None
+        };
+        r["revenue_ratio"] = ratio.map_or(Value::Null, |v| json!(v));
     }
     // 合算後の other は末尾へ
     merged.sort_by(|a, b| {
@@ -1133,13 +1186,6 @@ fn merge_other_row(a: &mut Value, b: &Value) {
         a["profit_basis"] = Value::Null;
         a["profit"] = Value::Null;
     }
-    // revenue_ratio は合算後に計算し直す必要があるが、分母は変わらないので足せる
-    let ar = a["revenue_ratio"].as_f64();
-    let br = b["revenue_ratio"].as_f64();
-    a["revenue_ratio"] = match (ar, br) {
-        (Some(x), Some(y)) => json!(x + y),
-        _ => Value::Null,
-    };
     a["_sort_revenue"] = a["revenue"].clone();
 }
 
@@ -1337,6 +1383,23 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_other_is_excluded_from_ratio_denominator() {
+        let xbrl = sample_xbrl().replace(
+            "</xbrli:xbrl>",
+            r#"<xbrli:context id="otherWithoutRevenue"><xbrli:entity><xbrli:identifier/></xbrli:entity><xbrli:period><xbrli:startDate>2024-04-01</xbrli:startDate><xbrli:endDate>2025-03-31</xbrli:endDate></xbrli:period><xbrli:scenario><xbrldi:explicitMember dimension="jpcrp_cor:OperatingSegmentsAxis">jpcrp_cor:OtherReportableSegmentsMember</xbrldi:explicitMember></xbrli:scenario></xbrli:context>
+</xbrli:xbrl>"#,
+        );
+        let x = extract_segments_from_xbrl_zip(&sample_zip(&xbrl, Some(sample_lab())));
+        assert_eq!(x.unavailable_reason, None);
+        let v: Value = serde_json::from_str(&x.json).unwrap();
+        assert_eq!(v["rows"][0]["name"], "アルファ事業");
+        assert_eq!(v["rows"][0]["revenue_ratio"], 1.0);
+        assert_eq!(v["rows"][1]["name"], "その他");
+        assert!(v["rows"][1]["revenue"].is_null());
+        assert!(v["rows"][1]["revenue_ratio"].is_null());
+    }
+
+    #[test]
     fn segments_ifrs_and_missing_labels() {
         let ifrs = sample_xbrl()
             .replace("Japan GAAP", "IFRS")
@@ -1387,6 +1450,33 @@ mod tests {
     }
 
     #[test]
+    fn benefit_abolition_does_not_count_past_grants_as_current() {
+        let abolished = extract_shareholder_benefit(&[row(
+            "jpcrp_cor:OverviewOfOperationalProceduresForSharesTextBlock",
+            r#"<table><tr><th>株主に対する特典</th><td>株主優待制度は2025年3月末をもって廃止いたしました。従来は100株以上の株主にQUOカードを贈呈しておりました。</td></tr></table>"#,
+        )]);
+        assert_eq!(abolished.status, "none");
+
+        let successor = extract_shareholder_benefit(&[row(
+            "jpcrp_cor:OverviewOfOperationalProceduresForSharesTextBlock",
+            r#"<table><tr><th>株主に対する特典</th><td>旧制度は廃止いたしました。新制度では100株以上の株主に優待品を贈呈します。</td></tr></table>"#,
+        )]);
+        assert_eq!(successor.status, "present");
+
+        let future = extract_shareholder_benefit(&[row(
+            "jpcrp_cor:OverviewOfOperationalProceduresForSharesTextBlock",
+            r#"<table><tr><th>株主に対する特典</th><td>2027年3月末をもって廃止することといたしました。現在は100株以上の株主に優待品を贈呈しています。</td></tr></table>"#,
+        )]);
+        assert_eq!(future.status, "present");
+
+        let ambiguous = extract_shareholder_benefit(&[row(
+            "jpcrp_cor:OverviewOfOperationalProceduresForSharesTextBlock",
+            r#"<table><tr><th>株主に対する特典</th><td>株主優待制度は廃止いたしました。100株以上の株主に優待品を贈呈します。</td></tr></table>"#,
+        )]);
+        assert_eq!(ambiguous.status, "unknown");
+    }
+
+    #[test]
     fn benefit_fallback_is_plain_text_and_decodes_entities() {
         let html = r"<div>株主に対する特典</div><div>100株以上&nbsp;1,000円分を贈呈</div><div>名義書換代理人</div>";
         let b = extract_shareholder_benefit(&[row(
@@ -1415,6 +1505,6 @@ mod tests {
             "jpcrp_cor:OverviewOfOperationalProceduresForSharesTextBlock",
             r#"<table><tr><th>株主に対する特典</th><td>現在は実施しておりませんが、過去には優待品を贈呈していました。</td></tr></table>"#,
         )]);
-        assert_eq!(mixed.status, "unknown");
+        assert_eq!(mixed.status, "none");
     }
 }

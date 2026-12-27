@@ -453,7 +453,12 @@ pub fn edinet_docs_stmts(docs: &[EdinetDoc], fetched_at: i64) -> Vec<Stmt> {
          dividend_special = excluded.dividend_special, dividend_commemorative = excluded.dividend_commemorative, \
          dividend_phrase = excluded.dividend_phrase, dividend_extraction_version = excluded.dividend_extraction_version, financial_quality_json = excluded.financial_quality_json, \
          shareholder_benefit_status = excluded.shareholder_benefit_status, shareholder_benefit_text = excluded.shareholder_benefit_text, \
-         segments_json = excluded.segments_json, company_profile_version = excluded.company_profile_version",
+         segments_json = CASE \
+           WHEN excluded.shareholder_benefit_status IS NOT NULL \
+            AND excluded.company_profile_version IS NULL \
+            AND edinet_docs.segments_json IS NOT NULL \
+           THEN edinet_docs.segments_json ELSE excluded.segments_json END, \
+         company_profile_version = excluded.company_profile_version",
         rows,
         usize::MAX,
     )
@@ -742,6 +747,12 @@ mod tests {
         assert_eq!(p[17], Val::Null);
         assert_eq!(p[18], Val::Text("配当性向30%以上を基本とします。".into()));
         assert_eq!(p[19], Val::Text("当社グループは自動車の製造販売を…".into()));
+        assert!(
+            stmts[0].sql.contains(
+                "segments_json = CASE WHEN excluded.shareholder_benefit_status IS NOT NULL AND excluded.company_profile_version IS NULL"
+            ),
+            "type=1 の取得失敗では保存済みの売上構成を残す"
+        );
         let del = delete_edinet_doc_stmt(&("7203".into(), DocKind::Semiannual));
         assert_eq!(
             del.render(),

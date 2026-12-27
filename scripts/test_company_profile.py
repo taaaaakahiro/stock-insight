@@ -27,6 +27,9 @@ for scenario in [
     "株主優待がないと明示されている",
     "単一セグメントでは売上構成表を出さない",
     "再抽出前は判定不能と区別する",
+    "廃止済みの株主優待は過去の実績と区別する",
+    "type1取得の失敗では保存済みの売上構成を消さない",
+    "一部が欠けたその他は構成比の分母に入れない",
 ]:
     check(f"featureにシナリオ「{scenario}」がある", scenario in feature)
 
@@ -85,6 +88,8 @@ check(
 
 extractor = read("crates/adapter-batch/src/company_profile.rs")
 check("株主優待の特典欄を探す", "株主に対する特典" in extractor)
+check("廃止済み優待を現行制度と区別する", "廃止いたしました" in extractor and "benefit_abolition_does_not_count_past_grants_as_current" in extractor)
+check("欠けたその他を分母から外す検証がある", "incomplete_other_is_excluded_from_ratio_denominator" in extractor)
 check("XBRLのセグメント軸を読む", "OperatingSegmentsAxis" in extractor)
 check("会社独自メンバーの日本語ラベルを使う", "parse_label_linkbase" in extractor and 'lang").is_some_and(|l| l == "ja"' in extractor)
 
@@ -94,6 +99,12 @@ for col in ["shareholder_benefit_status", "shareholder_benefit_text", "segments_
 check(
     "batch-cli migrate が0030を適用する",
     'include_str!("../../../migrations/0030_company_profile.sql")' in batch,
+)
+
+sql = read("crates/adapter-batch/src/sql.rs")
+check(
+    "type=1失敗では保存済みsegments_jsonを残す",
+    "segments_json = CASE" in sql and "edinet_docs.segments_json IS NOT NULL" in sql,
 )
 
 d1 = read("crates/adapter-batch/src/d1.rs")
