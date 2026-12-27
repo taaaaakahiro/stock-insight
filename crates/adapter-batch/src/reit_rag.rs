@@ -56,6 +56,8 @@ const TOPICS: &[(&str, &[&str])] = &[
         ],
     ),
 ];
+const SCORE_EPSILON: f64 = 1e-12;
+const EDINET_PDF_PREFIX: &str = "https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/";
 const AXIS_METRICS: &[(&str, &[(&str, u32)])] = &[
     (
         "income",
@@ -255,6 +257,44 @@ fn confirmed_metric_value(component: &Value) -> Option<f64> {
     .then_some(value)
 }
 
+fn observation_document_id(source: &Value) -> Option<&str> {
+    if let Some(id) = source["source_document_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+    {
+        return Some(id);
+    }
+    source["source_url"]
+        .as_str()?
+        .strip_prefix(EDINET_PDF_PREFIX)?
+        .strip_suffix(".pdf")
+        .filter(|id| !id.is_empty())
+}
+
+/// Remove scoring inputs whose EDINET source chain is under review. The scoring
+/// snapshot itself stays immutable; analysis recalculates fixed axes without them.
+fn quarantine_scoring_detail(detail: &Value, events: &[Value]) -> Value {
+    let mut detail = detail.clone();
+    if let Some(components) = detail["components"].as_array_mut() {
+        for component in components {
+            let under_review = component["source_ref"].as_array().is_some_and(|sources| {
+                sources.iter().any(|source| {
+                    observation_document_id(source)
+                        .is_some_and(|doc| document_issue(doc, events).is_some())
+                })
+            });
+            if under_review {
+                if let Some(object) = component.as_object_mut() {
+                    object.insert("metric_value".into(), Value::Null);
+                    object.insert("percentile".into(), Value::Null);
+                    object.insert("status".into(), json!("audit_hold"));
+                }
+            }
+        }
+    }
+    detail
+}
+
 fn axis_red_flag(axis: &str, key: &str, value: f64) -> Option<&'static str> {
     match (axis, key) {
         ("income", "sale_dependence") if value >= 0.30 => Some("売却益等依存率が30%以上"),
@@ -287,6 +327,7 @@ pub fn build_axis_assessments(detail: &Value, document_blocked: bool) -> Value {
         let mut metrics = vec![];
         let mut missing = vec![];
         let mut red_flags = vec![];
+        let mut audit_hold = false;
         for (key, axis_weight) in *specs {
             let component = components.iter().find(|c| c["metric_key"] == *key);
             let label = component
@@ -297,6 +338,7 @@ pub fn build_axis_assessments(detail: &Value, document_blocked: bool) -> Value {
             let status = component
                 .and_then(|c| c["status"].as_str())
                 .unwrap_or("missing");
+            audit_hold |= status == "audit_hold";
             let scored = status == "scored" && percentile.is_some();
             if scored {
                 scored_weight += axis_weight;
@@ -327,11 +369,11 @@ pub fn build_axis_assessments(detail: &Value, document_blocked: bool) -> Value {
             f64::from(scored_weight) / f64::from(total_weight)
         };
         let score = (scored_weight > 0).then(|| weighted_percentile / f64::from(scored_weight));
-        let status = if document_blocked || coverage < 0.5 || score.is_none() {
+        let status = if document_blocked || audit_hold || coverage < 0.5 || score.is_none() {
             "unavailable"
-        } else if !red_flags.is_empty() || score.is_some_and(|v| v < 35.0) {
+        } else if !red_flags.is_empty() || score.is_some_and(|v| v < 35.0 - SCORE_EPSILON) {
             "caution"
-        } else if coverage >= 0.7 && score.is_some_and(|v| v >= 65.0) {
+        } else if coverage >= 0.7 && score.is_some_and(|v| v >= 65.0 - SCORE_EPSILON) {
             "positive"
         } else {
             "neutral"
@@ -370,15 +412,20 @@ fn missing_information(input: &Value) -> Vec<Value> {
     if input["quantitative"]["status"] != "ready" {
         out.push("公開済みのJ-REIT定量評価".into());
     } else {
+        let mut audit_hold = false;
         for (axis, _) in TOPICS {
             if let Some(rows) = input["axis_assessments"][axis]["missing"].as_array() {
                 for row in rows {
+                    audit_hold |= row["status"] == "audit_hold";
                     let label = row["label"]
                         .as_str()
                         .unwrap_or_else(|| row["metric_key"].as_str().unwrap_or("不明な指標"));
                     out.push(format!("{}の{}", axis_label(axis), label));
                 }
             }
+        }
+        if audit_hold {
+            out.push("訂正・取下げ等を再確認中の定量指標".into());
         }
     }
     if input["document_issue"]
@@ -590,14 +637,12 @@ fn quote_candidates(evidence: &[Value]) -> Result<Vec<Value>, PortError> {
         let base = candidates.len();
         let mut pending = String::new();
         let flush_pending = |pending: &mut String, candidates: &mut Vec<Value>| {
-            if !pending.trim().is_empty() {
-                let quote = std::mem::take(pending);
-                let len = quote.chars().count();
-                if (8..=500).contains(&len) {
-                    candidates.push(
-                        json!({"id":format!("q{}",candidates.len()),"chunk_id":id,"quote":quote}),
-                    );
-                }
+            let quote = std::mem::take(pending);
+            let len = quote.chars().count();
+            if !quote.trim().is_empty() && (8..=500).contains(&len) {
+                candidates.push(
+                    json!({"id":format!("q{}",candidates.len()),"chunk_id":id,"quote":quote}),
+                );
             }
         };
         for piece in string(source, "body")?.split_inclusive(['。', '\n']) {
@@ -1517,9 +1562,20 @@ async fn prepare(store: &D1Store, now: i64, max_minutes: u64) -> Result<String, 
             .as_ref()
             .and_then(|run| scoring_rows.get(code).map(|row| (run, row)));
         let (quantitative, axis_assessments) = if let Some((run, (summary, components))) = scoring {
-            let detail = json!({"components":components});
+            let detail = quarantine_scoring_detail(&json!({"components":components}), &events);
+            let audit_hold = detail["components"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["status"] == "audit_hold"));
+            let mut quantitative = json!({"status":"ready","run_id":run["run_id"],"as_of_date":run["as_of_date"],"price_date":summary["price_date"]});
+            if audit_hold {
+                quantitative["audit_hold"] = json!(true);
+            } else {
+                quantitative["total_score"] = summary["total_score"].clone();
+                quantitative["coverage_pct"] = summary["coverage_pct"].clone();
+                quantitative["rank_eligible"] = summary["rank_eligible"].clone();
+            }
             (
-                json!({"status":"ready","run_id":run["run_id"],"as_of_date":run["as_of_date"],"total_score":summary["total_score"],"coverage_pct":summary["coverage_pct"],"rank_eligible":summary["rank_eligible"],"price_date":summary["price_date"]}),
+                quantitative,
                 build_axis_assessments(&detail, document_issue.is_some()),
             )
         } else {
@@ -2512,7 +2568,12 @@ assert c.execute("SELECT COUNT(*) FROM reit_rag_fts WHERE reit_rag_fts MATCH '�
     }
     #[test]
     fn axis_status_thresholds_are_deterministic() {
-        for (percentile, want) in [(65.0, "positive"), (64.0, "neutral"), (34.0, "caution")] {
+        for (percentile, want) in [
+            (65.0, "positive"),
+            (35.0, "neutral"),
+            (64.0, "neutral"),
+            (34.0, "caution"),
+        ] {
             let detail = scoring_detail(
                 "income",
                 &[
@@ -2609,6 +2670,104 @@ assert c.execute("SELECT COUNT(*) FROM reit_rag_fts WHERE reit_rag_fts MATCH '�
         assert!(input["axis_assessments"]["debt"]["metrics"][0]
             .get("source_ref")
             .is_some());
+    }
+
+    #[test]
+    fn fractional_boundary_scores_use_mathematical_thresholds() {
+        let boundary = scoring_detail(
+            "debt",
+            &[
+                ("ltv", 0.40, 75.0),
+                ("floating_ratio", 0.20, 220.0 / 3.0),
+                ("interest_cover", 5.0, 140.0 / 3.0),
+            ],
+        );
+        let axes = build_axis_assessments(&boundary, false);
+        assert_eq!(axes["debt"]["coverage"], 0.75);
+        assert!(axes["debt"]["score"].as_f64().unwrap() < 65.0);
+        assert_eq!(axes["debt"]["status"], "positive");
+
+        let below = scoring_detail(
+            "debt",
+            &[
+                ("ltv", 0.40, 75.0),
+                ("floating_ratio", 0.20, 220.0 / 3.0),
+                ("interest_cover", 5.0, 140.0 / 3.0 - 0.001),
+            ],
+        );
+        assert_eq!(
+            build_axis_assessments(&below, false)["debt"]["status"],
+            "neutral"
+        );
+    }
+
+    #[test]
+    fn audited_scoring_sources_are_removed_before_axis_judgment() {
+        let mut detail = scoring_detail(
+            "value",
+            &[
+                ("p_nav", 0.80, 80.0),
+                ("p_ffo", 10.0, 75.0),
+                ("unrealized_equity", 0.40, 70.0),
+                ("nav_cagr", 0.03, 70.0),
+            ],
+        );
+        detail["components"][0]["source_ref"] = json!([{
+            "data_kind":"derived",
+            "quality_flags":[],
+            "source_document_id":"S100",
+            "source_url":format!("{EDINET_PDF_PREFIX}S100.pdf")
+        }]);
+        let events = vec![json!({"docID":"S101","parentDocID":"S100","docTypeCode":"130"})];
+        let quarantined = quarantine_scoring_detail(&detail, &events);
+        assert_eq!(quarantined["components"][0]["status"], "audit_hold");
+        assert!(quarantined["components"][0]["metric_value"].is_null());
+        assert!(quarantined["components"][0]["percentile"].is_null());
+        assert_eq!(quarantined["components"][1]["status"], "scored");
+        assert_eq!(quarantined["components"][1]["percentile"], 75.0);
+
+        let axes = build_axis_assessments(&quarantined, false);
+        assert_eq!(axes["value"]["coverage"], 0.625);
+        assert_eq!(axes["value"]["status"], "unavailable");
+        assert!(axes["value"]["metrics"][0]["value"].is_null());
+        assert_eq!(axes["value"]["missing"][0]["status"], "audit_hold");
+
+        let input = json!({"verified_metrics":{},"axis_assessments":axes,"quantitative":{"status":"ready"},"evidence":[],"document_issue":null});
+        let schema = assessment_schema(&json!([]), &input);
+        let ids = schema["properties"]["axes"]["properties"]["value"]["properties"]["evidence_ids"]
+            ["items"]["enum"]
+            .as_array()
+            .unwrap();
+        assert!(!ids.iter().any(|id| id == "qmetric:p_nav"));
+        assert!(ids.iter().any(|id| id == "qmetric:p_ffo"));
+        let output = json!({"axes":{"income":{"status":"unavailable","reason":"入力不足","evidence_ids":[]},"debt":{"status":"unavailable","reason":"入力不足","evidence_ids":[]},"value":{"status":"unavailable","reason":"出典を再確認中","evidence_ids":[]}}});
+        let checked = validate_assessment_fixed(&output, &json!([]), &input).unwrap();
+        assert!(checked["missing_information"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_str().unwrap().contains("再確認中の定量指標")));
+    }
+
+    #[test]
+    fn quote_candidates_stay_within_source_after_long_sentence() {
+        let long = "あ".repeat(510);
+        let short = "固定金利の比率を開示しています。";
+        let body = format!("\n{long}。{short}");
+        let evidence = json!([{"id":"chunk","body":body}]);
+        let candidates =
+            quote_candidates(evidence.as_array().expect("test evidence is an array")).unwrap();
+        assert!(!candidates.is_empty());
+        for candidate in &candidates {
+            let quote = candidate["quote"].as_str().unwrap();
+            assert!(
+                body.contains(quote),
+                "candidate is outside the source: {quote}"
+            );
+        }
+        assert!(candidates
+            .iter()
+            .any(|candidate| candidate["quote"] == short));
     }
 
     #[test]

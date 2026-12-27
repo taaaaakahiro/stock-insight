@@ -97,7 +97,7 @@ J-REIT の `dividend` は1口当たりの年額（12か月分の会社予想を�
 
 2つの分析APIは `private, no-store`。`status` は `ready` / `not_generated`、`update_status` は `not_started` / `running` / `ready` / `failed`、`attempted_at` は更新試行時刻。公開版がある場合は `run_id, generated_at, price_date, items` を返す。`generated_at` はrunの入力基準時刻で、処理終了時刻ではない。
 
-銘柄の `items` は最大1件で `assessment, axis_assessments, quantitative, evidence, verified_metrics, document_issue` を含む。`assessment.axes` には固定判定の状態・理由・根拠ID・軸スコア・入力充足率を保持する。`axis_assessments` は軸ごとの状態・軸スコア・入力充足率・対象指標（キー・表示名・値・パーセンタイル・採用状態・出典参照）・該当した確認条件・不足指標を保持する。`quantitative` は `status, run_id, as_of_date, total_score, coverage_pct, rank_eligible, price_date` を保持し、公開済みスナップショットがない場合は `status=missing` と理由だけを保持する。セクターの `items` は `sector, members, periods, ai_summary` を含む。期間の値は `sessions, return, direction, count, available, up_share, series, missing_codes`。欠損の騰落率はnull。定義は[REIT分析](17_reit_analysis.md)。
+銘柄の `items` は最大1件で `assessment, axis_assessments, quantitative, evidence, verified_metrics, document_issue` を含む。`assessment.axes` には固定判定の状態・理由・根拠ID・軸スコア・入力充足率を保持する。`axis_assessments` は軸ごとの状態・軸スコア・入力充足率・対象指標（キー・表示名・値・パーセンタイル・採用状態・出典参照）・該当した確認条件・不足指標を保持する。`quantitative` は `status, run_id, as_of_date, price_date` を保持し、出典再確認がない場合は `total_score, coverage_pct, rank_eligible` も保持する。出典再確認中の指標がある場合は `audit_hold=true` とし、総合点・全体充足率・順位対象判定は返さない。公開済みスナップショットがない場合は `status=missing` と理由だけを保持する。セクターの `items` は `sector, members, periods, ai_summary` を含む。期間の値は `sessions, return, direction, count, available, up_share, series, missing_codes`。欠損の騰落率はnull。定義は[REIT分析](17_reit_analysis.md)。
 
 ### J-REIT定量評価
 

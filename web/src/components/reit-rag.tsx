@@ -44,6 +44,7 @@ type Quantitative = {
   total_score?: number | null;
   coverage_pct?: number;
   rank_eligible?: boolean;
+  audit_hold?: boolean;
   price_date?: string;
 };
 type Evidence = {
@@ -120,6 +121,12 @@ const axisStatusLabels: Record<AxisKey, Record<AxisStatus, string>> = {
     caution: "確認点あり",
     unavailable: "判定保留",
   },
+};
+const metricStatusLabels: Record<string, string> = {
+  missing: "未取得",
+  insufficient_peers: "比較対象不足",
+  not_rated: "評価対象外",
+  audit_hold: "原資料再確認中",
 };
 const scoreText = (v: number | null | undefined) => (typeof v === "number" ? v.toFixed(1) : "—");
 const coverageText = (v: number | null | undefined) =>
@@ -250,7 +257,8 @@ export function ReitAssessmentContent({
                             {metric.label}: {metricValueText(metric.value, metric.unit)}
                             {typeof metric.percentile === "number" &&
                               ` / 相対位置 ${metric.percentile.toFixed(1)}`}
-                            {metric.status !== "scored" && " / 未採用"}
+                            {metric.status !== "scored" &&
+                              ` / ${metricStatusLabels[metric.status] ?? "未採用"}`}
                           </li>
                         ))}
                       </ul>
@@ -276,6 +284,8 @@ export function ReitAssessmentContent({
                     ? `${item.quantitative.coverage_pct}%`
                     : "—"}
                   {item.quantitative.rank_eligible === false && " ・ 順位対象外の条件あり"}
+                  {item.quantitative.audit_hold === true &&
+                    " ・ 出典再確認中のため総合点と全体充足率は保留"}
                 </p>
               ) : (
                 <p className="mt-1 text-xs text-muted-foreground">

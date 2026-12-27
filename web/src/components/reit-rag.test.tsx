@@ -67,6 +67,16 @@ describe("saved REIT analysis", () => {
           status: "scored",
           axis_weight: 1,
         },
+        {
+          id: "qmetric:audit",
+          metric_key: "audit",
+          label: "監査対象指標",
+          unit: "ratio",
+          value: null,
+          percentile: null,
+          status: "audit_hold",
+          axis_weight: 1,
+        },
       ],
       missing: [{ metric_key: "missing", label: "不足テスト指標", status: "missing" }],
       red_flags: [
@@ -93,9 +103,7 @@ describe("saved REIT analysis", () => {
               quantitative: {
                 status: "ready",
                 as_of_date: "2026-10-23",
-                total_score: 68.2,
-                coverage_pct: 91,
-                rank_eligible: true,
+                audit_hold: true,
               },
             },
           ],
@@ -112,6 +120,8 @@ describe("saved REIT analysis", () => {
     expect(html).toContain("テスト指標");
     expect(html).toContain("テスト確認条件");
     expect(html).toContain("不足テスト指標");
+    expect(html).toContain("原資料再確認中");
+    expect(html).toContain("出典再確認中のため総合点と全体充足率は保留");
   });
   it("renders model text as text and includes the retrieved source", () => {
     const unavailable = { status: "unavailable" as const, reason: "資料不足", evidence_ids: [] };
