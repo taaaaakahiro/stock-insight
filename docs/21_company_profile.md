@@ -56,8 +56,8 @@
 セグメント情報は数値の単位を誤らないよう、HTML表の見た目ではなくXBRLの値を正とする。type=5 CSV の項目名や表示順だけに依存せず、有報の type=1 XBRL 一式からコンテキスト・値・ラベルを読む。インスタンスは `XBRL/PublicDoc` の `jpcrp030000-asr-*.xbrl` とし、監査報告書のインスタンスは読まない。実装ではXBRL接頭辞の文字列ではなく、名前空間URIが指すタクソノミ系統（`jpcrp`・`jpigp`・`jppfs`・`jpdei`）とローカル名で要素を照合する。名前空間URIに含まれるタクソノミの版日付には依存しない。
 
 1. type=1 のXBRLインスタンスで、`jpdei_cor:AccountingStandardsDEI` を読み、会計基準が `US GAAP` の書類は `unsupported_standard` とする。会計基準が `Japan GAAP` / `IFRS` でない、または読めない書類では売上構成を `unreadable` とする。
-2. `jpdei_cor:CurrentFiscalYearStartDateDEI` と `jpdei_cor:CurrentFiscalYearEndDateDEI`（期末がない書類では `jpdei_cor:CurrentPeriodEndDateDEI`）を読み、開始日・終了日が一致する duration コンテキストを当期とする。コンテキストIDの接頭辞には依存しない。このうち `jpcrp_cor:OperatingSegmentsAxis` のメンバーをちょうど1つだけ持つものを探す。
-3. `jppfs_cor:ConsolidatedOrNonConsolidatedAxis` に `jppfs_cor:NonConsolidatedMember` を持つコンテキストは個別とみなす。`jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI` が false の書類では、その次元を持たないセグメント値も個別とみなす。それ以外は連結候補とし、連結候補に外部顧客への売上高が1件でもある場合は連結だけを使う。連結候補に1件もない場合に限り、個別のセグメント値を使う。
+2. `jpdei_cor:CurrentFiscalYearStartDateDEI` と `jpdei_cor:CurrentFiscalYearEndDateDEI`（期末がない書類では `jpdei_cor:CurrentPeriodEndDateDEI`）を読み、開始日・終了日が一致する duration コンテキストを当期とする。コンテキストIDの接頭辞には依存しない。このうち `jpcrp_cor:OperatingSegmentsAxis` のメンバーをちょうど1つだけ持つものを探す。`jppfs_cor:ConsolidatedOrNonConsolidatedAxis` 以外の次元を併せ持つコンテキストはセグメント合計ではなく内訳の可能性があるため、売上構成には使わない。
+3. `jppfs_cor:ConsolidatedOrNonConsolidatedAxis` に `jppfs_cor:NonConsolidatedMember` を持つコンテキストは個別とみなす。`jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI` が false の書類では、その次元を持たないセグメント値も個別とみなす。それ以外は連結候補とし、連結候補に外部顧客への売上高が1件でもある場合は連結だけを使う。連結候補に1件もない場合に限り、個別のセグメント値を使う。同じセグメントメンバーが複数コンテキストに重複して現れた場合は足し合わせず、読めた数値が一致するときだけその値を使う。値が競合する項目は欠損（null）とする。
 4. 外部顧客への売上高は、1セグメント内で次の優先順位の最初に数値が読めた要素を使う。提出者拡張要素は名前空間を問わず要素名末尾で照合する。
    1. `jpcrp_cor:RevenuesFromExternalCustomers`
    2. `jpigp_cor:RevenueFromExternalCustomersIFRS`

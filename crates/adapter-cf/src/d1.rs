@@ -7,7 +7,10 @@ use domain::split::Split;
 use domain::{AnnualFinancial, Date, PriceBar, StockCode};
 use serde::Deserialize;
 use usecase::daily::{StoredAnnual, StoredForecast};
-use usecase::detail::StockDetailQuery;
+use usecase::detail::{
+    CompanyProfile, CompanyProfileSource, SegmentRow, SegmentTable, ShareholderBenefit,
+    StockDetailQuery,
+};
 use usecase::portfolio::{HeldStock, PortfolioRepository};
 use usecase::screening::{
     DataStatus, DisclosureRow, IndicatorQuery, ReitDetail, ReitHistoryRow, ReitListFields,
@@ -400,6 +403,36 @@ struct SplitRow {
     factor: f64,
 }
 
+#[derive(Deserialize)]
+struct CompanyProfileDbRow {
+    doc_id: String,
+    submitted: String,
+    period_end: Option<String>,
+    business_text: Option<String>,
+    shareholder_benefit_status: Option<String>,
+    shareholder_benefit_text: Option<String>,
+    segments_json: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SegmentTableJson {
+    scope: Option<String>,
+    #[serde(default)]
+    rows: Vec<SegmentRowJson>,
+    unavailable_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SegmentRowJson {
+    name: String,
+    #[serde(rename = "type")]
+    row_type: String,
+    revenue: Option<f64>,
+    revenue_ratio: Option<f64>,
+    profit: Option<f64>,
+    profit_basis: Option<String>,
+}
+
 fn code_arg(code: &StockCode) -> [JsValue; 1] {
     [JsValue::from_str(code.as_str())]
 }
@@ -469,6 +502,60 @@ impl StockDetailQuery for D1Indicators {
             .into_iter()
             .filter_map(|r| Split::new(Date::parse(&r.date)?, r.factor))
             .collect())
+    }
+
+    async fn company_profile(&self, code: &StockCode) -> Result<Option<CompanyProfile>, PortError> {
+        let row: Option<CompanyProfileDbRow> = self
+            .db
+            .prepare(query::COMPANY_PROFILE_BY_CODE)
+            .bind(&code_arg(code))
+            .map_err(err)?
+            .first(None)
+            .await
+            .map_err(err)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let segments = row
+            .segments_json
+            .as_deref()
+            .map(|raw| {
+                serde_json::from_str::<SegmentTableJson>(raw)
+                    .map_err(|e| PortError(format!("d1: company profile segments: {e}")))
+                    .map(|v| SegmentTable {
+                        scope: v.scope,
+                        rows: v
+                            .rows
+                            .into_iter()
+                            .map(|r| SegmentRow {
+                                name: r.name,
+                                row_type: r.row_type,
+                                revenue: r.revenue,
+                                revenue_ratio: r.revenue_ratio,
+                                profit: r.profit,
+                                profit_basis: r.profit_basis,
+                            })
+                            .collect(),
+                        unavailable_reason: v.unavailable_reason,
+                    })
+            })
+            .transpose()?;
+        Ok(Some(CompanyProfile {
+            source: CompanyProfileSource {
+                doc_id: row.doc_id,
+                submitted: Date::parse(&row.submitted)
+                    .ok_or_else(|| PortError("d1: company profile submitted date".into()))?,
+                period_end: row.period_end.as_deref().and_then(Date::parse),
+            },
+            business_text: row.business_text.filter(|t| !t.trim().is_empty()),
+            shareholder_benefit: row
+                .shareholder_benefit_status
+                .map(|status| ShareholderBenefit {
+                    status,
+                    text: row.shareholder_benefit_text.clone(),
+                }),
+            segments,
+        }))
     }
 
     async fn annuals(&self, code: &StockCode) -> Result<Vec<StoredAnnual>, PortError> {

@@ -286,6 +286,10 @@ pub fn latest_by_code(code: &str) -> Query {
     }
 }
 
+/// 最新の有価証券報告書に保存した会社概要（銘柄・種類ごとに1行なので並べ替えは要らない）
+pub const COMPANY_PROFILE_BY_CODE: &str = "SELECT doc_id, submitted, period_end, business_text, shareholder_benefit_status, shareholder_benefit_text, segments_json \
+     FROM edinet_docs WHERE code = ? AND doc_kind = 'annual'";
+
 pub const PRICE_HISTORY_BY_CODE: &str = "SELECT closes FROM price_history WHERE code = ?";
 
 /// 1銘柄の株式分割・併合（日付の古い順）

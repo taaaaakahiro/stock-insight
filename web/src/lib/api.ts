@@ -253,6 +253,45 @@ export type QuarterRow = {
   ordinary_growth: number | null;
   net_growth: number | null;
 };
+/** 有価証券報告書から抜いた会社概要（金額は円、比率は小数） */
+export type CompanyProfile = {
+  source: {
+    doc_id: string;
+    submitted: string;
+    period_end: string | null;
+  };
+  business_text: string | null;
+  shareholder_benefit: {
+    status: "present" | "none" | "unknown";
+    text: string | null;
+  } | null;
+  segments: {
+    scope: "consolidated" | "non_consolidated" | null;
+    revenue_basis: "external_customers";
+    rows: {
+      name: string;
+      type: "segment" | "other";
+      revenue: number | null;
+      revenue_ratio: number | null;
+      profit: number | null;
+      profit_basis:
+        | "operating_income"
+        | "segment_profit"
+        | "ordinary_income"
+        | "profit_before_tax"
+        | null;
+    }[];
+    unavailable_reason:
+      | "not_tagged"
+      | "single_segment"
+      | "missing_labels"
+      | "unsupported_standard"
+      | "fetch_failed"
+      | "unreadable"
+      | null;
+  } | null;
+};
+
 export type StockDetail = {
   stock: StockRow;
   /** 新しい期が先頭 */
@@ -264,6 +303,8 @@ export type StockDetail = {
   /** [日付, 終値]（古い順、週1点） */
   price_series: [string, number][];
   latest_disclosed: string | null;
+  /** 株式の最新有報から。REIT・ETFや有報未取得では null */
+  company_profile: CompanyProfile | null;
 };
 
 /** 売り時のサイン（domain::portfolio::SellSignal） */

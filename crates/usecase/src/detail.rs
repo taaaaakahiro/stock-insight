@@ -7,6 +7,53 @@ use domain::analysis::{quarter_growth, CumulativePeriod, QuarterGrowth};
 use domain::split::Split;
 use domain::{yield_series, AnnualFinancial, Date, PriceBar, StockCode};
 
+/// 会社概要の出典となった有価証券報告書
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompanyProfileSource {
+    pub doc_id: String,
+    pub submitted: Date,
+    pub period_end: Option<Date>,
+}
+
+/// 有報の「株主に対する特典」欄。status は present / none / unknown
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShareholderBenefit {
+    pub status: String,
+    pub text: Option<String>,
+}
+
+/// 報告セグメント1行。金額は円、比率は小数
+#[derive(Debug, Clone, PartialEq)]
+pub struct SegmentRow {
+    pub name: String,
+    /// segment / other
+    pub row_type: String,
+    pub revenue: Option<f64>,
+    pub revenue_ratio: Option<f64>,
+    pub profit: Option<f64>,
+    pub profit_basis: Option<String>,
+}
+
+/// 売上構成。rows が空のときは unavailable_reason に理由が入る
+#[derive(Debug, Clone, PartialEq)]
+pub struct SegmentTable {
+    /// consolidated / non_consolidated。判明しないときは None
+    pub scope: Option<String>,
+    pub rows: Vec<SegmentRow>,
+    pub unavailable_reason: Option<String>,
+}
+
+/// 最新の有価証券報告書から抜いた会社概要
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompanyProfile {
+    pub source: CompanyProfileSource,
+    pub business_text: Option<String>,
+    /// 再抽出前は None。抽出済みでも特典欄の本文がなければ text は None
+    pub shareholder_benefit: Option<ShareholderBenefit>,
+    /// 再抽出前は None。抽出済みで読めない場合は unavailable_reason つきで返す
+    pub segments: Option<SegmentTable>,
+}
+
 /// 詳細ページに出す1銘柄分
 #[derive(Debug, Clone, PartialEq)]
 pub struct StockDetail {
@@ -22,6 +69,8 @@ pub struct StockDetail {
     pub price_series: Vec<PriceBar>,
     /// 取り込み済みの決算短信（年次）のうち最新の開示日（F8: 財務の鮮度）
     pub latest_disclosed: Option<Date>,
+    /// 株式だけ。REIT・ETFや有報未取得では None
+    pub company_profile: Option<CompanyProfile>,
 }
 
 pub trait StockDetailQuery {
@@ -33,6 +82,8 @@ pub trait StockDetailQuery {
     async fn forecasts(&self, code: &StockCode) -> Result<Vec<StoredForecast>, PortError>;
     /// 株式分割・併合（日付の古い順）
     async fn splits(&self, code: &StockCode) -> Result<Vec<Split>, PortError>;
+    /// 最新の有価証券報告書に保存した会社概要（株式の詳細を組み立てるときだけ読む）
+    async fn company_profile(&self, code: &StockCode) -> Result<Option<CompanyProfile>, PortError>;
 }
 
 const MAX_ANNUAL: usize = 5;
@@ -58,6 +109,11 @@ pub async fn stock_detail<Q: StockDetailQuery>(
         .filter(|a| !a.financial.has_no_figures())
         .filter_map(|a| a.disclosed)
         .max();
+    let company_profile = if latest.kind == "stock" {
+        repo.company_profile(code).await?
+    } else {
+        None
+    };
     let (market, fin, quarters, _) = build_inputs(
         bars,
         &annuals,
@@ -89,6 +145,7 @@ pub async fn stock_detail<Q: StockDetailQuery>(
             .rev()
             .collect(),
         latest_disclosed,
+        company_profile,
     }))
 }
 
@@ -219,6 +276,12 @@ mod tests {
         }
         async fn splits(&self, _: &StockCode) -> Result<Vec<Split>, PortError> {
             Ok(vec![])
+        }
+        async fn company_profile(
+            &self,
+            _: &StockCode,
+        ) -> Result<Option<CompanyProfile>, PortError> {
+            Ok(None)
         }
     }
 

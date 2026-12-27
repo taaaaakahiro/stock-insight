@@ -426,14 +426,22 @@ pub fn edinet_docs_stmts(docs: &[EdinetDoc], fetched_at: i64) -> Vec<Stmt> {
                 e.financial_quality_json
                     .clone()
                     .map_or(Val::Null, Val::Text),
+                e.shareholder_benefit_status
+                    .clone()
+                    .map_or(Val::Null, Val::Text),
+                e.shareholder_benefit_text
+                    .clone()
+                    .map_or(Val::Null, Val::Text),
+                e.segments_json.clone().map_or(Val::Null, Val::Text),
+                e.company_profile_version.map_or(Val::Null, Val::Int),
             ]
         })
         .collect();
     multi_row(
         "INSERT INTO edinet_docs (code, doc_kind, doc_id, submitted, period_end, r2_key, progressive_dividend, \
          no_dividend_cut, dividend_raise, doe_target, payout_target, phrases, fetched_at, \
-         doe_floor, doe_goal, doe_phrase, payout_floor, payout_goal, payout_phrase, business_text, dividend_total, dividend_special, dividend_commemorative, dividend_phrase, dividend_extraction_version, financial_quality_json)",
-        26,
+         doe_floor, doe_goal, doe_phrase, payout_floor, payout_goal, payout_phrase, business_text, dividend_total, dividend_special, dividend_commemorative, dividend_phrase, dividend_extraction_version, financial_quality_json, shareholder_benefit_status, shareholder_benefit_text, segments_json, company_profile_version)",
+        30,
         "ON CONFLICT(code, doc_kind) DO UPDATE SET doc_id = excluded.doc_id, submitted = excluded.submitted, \
          period_end = excluded.period_end, r2_key = excluded.r2_key, \
          progressive_dividend = excluded.progressive_dividend, no_dividend_cut = excluded.no_dividend_cut, \
@@ -443,7 +451,9 @@ pub fn edinet_docs_stmts(docs: &[EdinetDoc], fetched_at: i64) -> Vec<Stmt> {
          payout_floor = excluded.payout_floor, payout_goal = excluded.payout_goal, \
          payout_phrase = excluded.payout_phrase, business_text = excluded.business_text, dividend_total = excluded.dividend_total, \
          dividend_special = excluded.dividend_special, dividend_commemorative = excluded.dividend_commemorative, \
-         dividend_phrase = excluded.dividend_phrase, dividend_extraction_version = excluded.dividend_extraction_version, financial_quality_json = excluded.financial_quality_json",
+         dividend_phrase = excluded.dividend_phrase, dividend_extraction_version = excluded.dividend_extraction_version, financial_quality_json = excluded.financial_quality_json, \
+         shareholder_benefit_status = excluded.shareholder_benefit_status, shareholder_benefit_text = excluded.shareholder_benefit_text, \
+         segments_json = excluded.segments_json, company_profile_version = excluded.company_profile_version",
         rows,
         usize::MAX,
     )
@@ -713,9 +723,13 @@ mod tests {
                 ..Default::default()
             },
             business_text: "当社グループは自動車の製造販売を…".into(),
+            shareholder_benefit_status: Some("present".into()),
+            shareholder_benefit_text: Some("100株以上に優待を贈呈".into()),
+            segments_json: Some(r#"{"rows":[]}"#.into()),
+            company_profile_version: Some(1),
         };
         let stmts = edinet_docs_stmts(&vec![doc; 8], 1);
-        assert_eq!(stmts.len(), 3, "26列なので1文3行まで");
+        assert_eq!(stmts.len(), 3, "30列なので1文3行まで");
         let p = &stmts[0].params;
         assert_eq!(p[5], Val::Text("edinet/7203/annual.json.gz".into()));
         assert_eq!(p[6], Val::Int(1));

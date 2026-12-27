@@ -36,7 +36,7 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::rc::Rc;
 use usecase::auth::{authenticate, AuthError, AuthUser, CachedUsers, RequestMeta, UserMemo};
-use usecase::detail::{stock_detail, StockDetail};
+use usecase::detail::{stock_detail, CompanyProfile, StockDetail};
 use usecase::portfolio::PortfolioError;
 use usecase::screening::{data_status, disclosures, reit_detail, screen};
 use usecase::themes::ThemesError;
@@ -763,6 +763,34 @@ async fn stock_detail_route(_req: Request, ctx: RouteContext<AuthUser>) -> Resul
     }
 }
 
+fn company_profile_json(p: &CompanyProfile) -> Value {
+    json!({
+        "source": {
+            "doc_id": p.source.doc_id,
+            "submitted": p.source.submitted.to_string(),
+            "period_end": p.source.period_end.map(|d| d.to_string()),
+        },
+        "business_text": p.business_text,
+        "shareholder_benefit": p.shareholder_benefit.as_ref().map(|b| json!({
+            "status": b.status,
+            "text": b.text,
+        })),
+        "segments": p.segments.as_ref().map(|t| json!({
+            "scope": t.scope,
+            "revenue_basis": "external_customers",
+            "rows": t.rows.iter().map(|r| json!({
+                "name": r.name,
+                "type": r.row_type,
+                "revenue": r.revenue,
+                "revenue_ratio": r.revenue_ratio,
+                "profit": r.profit,
+                "profit_basis": r.profit_basis,
+            })).collect::<Vec<_>>(),
+            "unavailable_reason": t.unavailable_reason,
+        })),
+    })
+}
+
 fn detail_json(d: &StockDetail) -> Value {
     let ratio = |a: Option<f64>, b: Option<f64>| match (a, b) {
         (Some(a), Some(b)) if b > 0.0 => Some(a / b),
@@ -803,6 +831,7 @@ fn detail_json(d: &StockDetail) -> Value {
         "yield_series": d.yield_series.iter().map(|(dt, y)| json!([dt.to_string(), y])).collect::<Vec<_>>(),
         "price_series": d.price_series.iter().map(|b| json!([b.date.to_string(), b.close])).collect::<Vec<_>>(),
         "latest_disclosed": d.latest_disclosed.map(|d| d.to_string()),
+        "company_profile": d.company_profile.as_ref().map(company_profile_json),
     })
 }
 /// from_json が付ける Content-Type を残したまま Cache-Control を足す
