@@ -44,6 +44,75 @@ describe("saved REIT analysis", () => {
     expect(html).not.toContain("0.0%");
     expect(html).toContain("分配金を含みません");
   });
+  it("shows axis-specific positive labels and quantitative grounds", () => {
+    const axis = (status: "positive" | "neutral" | "caution" | "unavailable") => ({
+      status,
+      reason: "定量指標に基づく説明",
+      evidence_ids: ["qmetric:test"],
+      score: 72.5,
+      coverage: 0.8,
+    });
+    const fixed = {
+      status: "positive" as const,
+      score: 72.5,
+      coverage: 0.8,
+      metrics: [
+        {
+          id: "qmetric:test",
+          metric_key: "test",
+          label: "テスト指標",
+          unit: "ratio",
+          value: 0.12,
+          percentile: 72.5,
+          status: "scored",
+          axis_weight: 1,
+        },
+      ],
+      missing: [{ metric_key: "missing", label: "不足テスト指標", status: "missing" }],
+      red_flags: [
+        { metric_key: "test", metric_id: "qmetric:test", message: "テスト確認条件", value: 0.12 },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      <ReitAssessmentContent
+        error={false}
+        data={{
+          status: "ready",
+          items: [
+            {
+              code: "8951",
+              model: "test",
+              version: "v4",
+              assessment: {
+                axes: { income: axis("positive"), debt: axis("positive"), value: axis("positive") },
+                facts: [],
+                missing_information: [],
+              },
+              evidence: [],
+              axis_assessments: { income: fixed, debt: fixed, value: fixed },
+              quantitative: {
+                status: "ready",
+                as_of_date: "2026-10-23",
+                total_score: 68.2,
+                coverage_pct: 91,
+                rank_eligible: true,
+              },
+            },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("安定性の目安あり");
+    expect(html).toContain("借入余裕の目安あり");
+    expect(html).toContain("割安の目安あり");
+    expect(html).toContain("定量評価基準日");
+    expect(html).toContain("2026-10-23");
+    expect(html).toContain("軸スコア");
+    expect(html).toContain("入力充足率");
+    expect(html).toContain("テスト指標");
+    expect(html).toContain("テスト確認条件");
+    expect(html).toContain("不足テスト指標");
+  });
   it("renders model text as text and includes the retrieved source", () => {
     const unavailable = { status: "unavailable" as const, reason: "資料不足", evidence_ids: [] };
     const html = renderToStaticMarkup(

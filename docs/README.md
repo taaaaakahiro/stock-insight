@@ -20,7 +20,7 @@
 | [開発・検証](14_development_and_testing.md) | ローカル起動、モック認証、CI |
 | [対象外の機能](15_unimplemented_requirements.md) | 現在提供していない機能 |
 | [推薦履歴・成績比較](16_recommendation_evaluation.md) | 蓄積頻度、成績計算、比較時の制約 |
-| [REIT分析](17_reit_analysis.md) | 3軸評価、セクター動向、資料検索・数値検証 |
+| [REIT分析](17_reit_analysis.md) | 定量判定と3軸説明、セクター動向、資料検索・数値検証 |
 | [J-REIT評価・ランキング・比較](20_reit_scoring.md) | 定量評価・用途別順位・比較・データ充足率 |
 | [権限仕様](user-permissions.md) | ユーザー区分と機能ごとの操作可否 |
 

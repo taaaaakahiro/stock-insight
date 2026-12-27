@@ -41,7 +41,6 @@ fn source_to_verified_numbers_and_cited_assessment() {
     let html = document();
     let verified = metrics(html.clone());
     assert_eq!(verified["ltv"], 0.45);
-    assert_eq!(verified["positive_allowed"], true);
     let chunks = reit_rag::chunks("synthetic-document", &ixbrl::blocks(&html));
     let evidence = reit_rag::retrieve(&chunks, &["固定金利", "スワップ"]);
     let quote = "固定金利には金利スワップによる固定化を含みます。";
@@ -56,7 +55,19 @@ fn source_to_verified_numbers_and_cited_assessment() {
     let assessment = json!({"axes":{"income":unavailable,"value":unavailable,"debt":{
         "status":"positive","reason":"検証済みの借入指標は設定範囲内です。",
         "evidence_ids":["metric:ltv","metric:maturing_ratio","metric:reprice_ratio",source["id"]]}}});
-    assert!(reit_rag::validate_assessment_with_metrics(&assessment, &facts, &verified).is_ok());
+    let detail = json!({"components":[
+        {"metric_key":"ltv","label":"比較可能LTV","metric_value":0.45,"percentile":70.0,"status":"scored","unit":"ratio","source_ref":[{"data_kind":"derived","quality_flags":[]}]},
+        {"metric_key":"floating_ratio","label":"実質変動金利比率","metric_value":0.2,"percentile":70.0,"status":"scored","unit":"ratio","source_ref":[{"data_kind":"derived","quality_flags":[]}]},
+        {"metric_key":"maturity_24m","label":"24か月満期集中率","metric_value":0.1,"percentile":70.0,"status":"scored","unit":"ratio","source_ref":[{"data_kind":"derived","quality_flags":[]}]},
+        {"metric_key":"interest_cover","label":"利払い余力","metric_value":5.0,"percentile":70.0,"status":"scored","unit":"times","source_ref":[{"data_kind":"derived","quality_flags":[]}]},
+        {"metric_key":"stress_100","label":"金利+1.0%ptの負担率","metric_value":0.03,"percentile":70.0,"status":"scored","unit":"ratio","source_ref":[{"data_kind":"derived","quality_flags":[]}]}
+    ]});
+    let input = json!({"verified_metrics":verified,"axis_assessments":reit_rag::build_axis_assessments(&detail,false),"quantitative":{"status":"ready"},"evidence":[],"document_issue":null});
+    assert_eq!(input["axis_assessments"]["debt"]["status"], "positive");
+    assert!(reit_rag::validate_assessment_fixed(&assessment, &facts, &input).is_ok());
+    let mut mismatched_input = input.clone();
+    mismatched_input["axis_assessments"]["debt"]["status"] = json!("neutral");
+    assert!(reit_rag::validate_assessment_fixed(&assessment, &facts, &mismatched_input).is_err());
     let mut fabricated = extraction.clone();
     fabricated["facts"][0]["quote"] = json!("固定金利の比率は百パーセントです。");
     assert!(reit_rag::validate_extraction(&fabricated, &evidence).is_err());
@@ -79,6 +90,5 @@ fn corrupted_source_cannot_become_verified_ltv() {
     ] {
         let result = metrics(invalid);
         assert!(result["ltv"].is_null());
-        assert_ne!(result["positive_allowed"], true);
     }
 }

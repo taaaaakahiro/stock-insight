@@ -64,8 +64,8 @@ for value in ('value="score"', 'value="debt"', 'value="assessment"'):
 check("定量評価が最初に開く", 'defaultValue="score"' in detail, "defaultValue が score でない")
 check(
     "タブの役割を明記",
-    "数字で比較" in detail and "定性チェック" in detail,
-    "点数比較用・定性チェック用の説明がない",
+    "数字で比較" in detail and "固定した3軸判定" in detail,
+    "点数比較用・固定判定確認用の説明がない",
 )
 
 # Scenario: 検証用の表示は管理者だけに出す

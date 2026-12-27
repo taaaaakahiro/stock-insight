@@ -106,7 +106,7 @@ REIT専用workflowは次の順で分析する。各処理の上限は100分、�
 |---|---|---|
 | 訂正監査 | `--stage audit` | 訂正・取下げを監査。完了日までのカーソルから再開 |
 | 資料準備 | `--stage archive --shard 0 --shards 4` | 銘柄順に4分割して資料を保存。shardは0〜3 |
-| 入力確定 | `--stage prepare` | 訂正監査・資料検索・価格計算を行い、入力をR2に固定。`run_id`を出力 |
+| 入力確定 | `--stage prepare` | 訂正監査・資料検索・価格計算と公開済み定量評価の読込を行い、入力をR2に固定。`run_id`を出力 |
 | AI評価 | `--stage assess --run-id <ID> --shard 0 --shards 4` | 固定した入力から担当銘柄を評価。shardは0〜3 |
 | 公開 | `--stage publish --run-id <ID>` | 全銘柄の完了を検証し、セクター解説を生成。全件を再検証して公開 |
 
@@ -146,7 +146,7 @@ batch-cli compute --label reitforecast
 
 ## J-REITの定量評価
 
-マイグレーション `0027` を適用してからJ-Quants・EDINETを同期する。通常は `reit-batch` の `reit-scoring` ジョブが `sync-reit` 成功後に定量評価を公開する。`REIT_RAG_ENABLED` の設定は不要。計算だけをやり直すには `batch-cli compute-reit-scores` を実行する。
+マイグレーション `0027` を適用してからJ-Quants・EDINETを同期する。通常は `reit-batch` の `reit-scoring` ジョブが `sync-reit` 成功後に定量評価を公開する。`mode=full` のREIT分析はこの公開を待ってからAI評価の入力を確定し、`analyze` ではその時点の最新公開版を使う。`REIT_RAG_ENABLED` の設定は定量評価には不要。計算だけをやり直すには `batch-cli compute-reit-scores` を実行する。
 
 - 既存の最新有報は `sync-reit` で検証済み観測値を補完する。過去の有報は `sync-reit --from YYYY-MM-DD --until YYYY-MM-DD` で開示期間を区切って取り直せる。期間を明示した実行は定量評価の観測値だけを補完し、日次の同期カーソルや既存の最新要約を更新しない。
 - `sync-jq --refill-forecasts` は過去の予想に加え、確定DPUの開示・改訂情報も補完する。J-Quantsの契約で取得できる履歴の範囲を使う。
