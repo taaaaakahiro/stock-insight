@@ -364,6 +364,50 @@ pub fn current_instant_like(facts: &HashMap<(String, String), f64>, parts: &[&st
         .sum()
 }
 
+/// ix:nonNumeric の中身を、表構造を残して取り出す。
+/// 属性は要らないので落とし、タグ名と本文だけの簡易HTMLとして返す。
+/// TextBlock の内側に別の fact が入っていても、その入れ子の閉じタグを外側の終端と混同しない
+pub fn non_numeric_markup(html: &str, local_name: &str) -> Option<String> {
+    let mut depth = 0usize;
+    let mut out = String::new();
+    for ev in scan(html) {
+        match ev {
+            Ev::Tag(t) => {
+                if t.name == "ix:nonnumeric" {
+                    if t.closing {
+                        if depth > 0 {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                    } else if depth > 0 {
+                        depth += 1;
+                    } else if t.attr("name").and_then(|n| n.rsplit(':').next()) == Some(local_name)
+                    {
+                        depth = 1;
+                    }
+                    continue;
+                }
+                if depth > 0 {
+                    if t.closing {
+                        out.push_str("</");
+                        out.push_str(&t.name);
+                        out.push('>');
+                    } else {
+                        out.push('<');
+                        out.push_str(&t.name);
+                        out.push('>');
+                    }
+                }
+            }
+            Ev::Text(s) if depth > 0 => out.push_str(s),
+            _ => {}
+        }
+    }
+    (!out.trim().is_empty()).then_some(out)
+}
+
 /// 表紙の ix:nonNumeric（証券コードなど）の文字
 pub fn non_numeric(html: &str, local_name: &str) -> Option<String> {
     let mut found = None;
@@ -696,6 +740,27 @@ mod tests {
             panic!()
         };
         assert_eq!(t[1], ["b", "r"]);
+    }
+
+    #[test]
+    fn non_numeric_markup_keeps_nested_table_tags() {
+        let html = r#"<div><ix:nonNumeric name="jpcrp_cor:OverviewOfOperationalProceduresForSharesTextBlock" contextRef="FilingDateInstant"><table><tr><th>株主に対する特典</th><td><table><tr><td>100株以上</td><td>1,000円分を贈呈</td></tr></table></td></tr></table></ix:nonNumeric></div>"#;
+        let markup =
+            non_numeric_markup(html, "OverviewOfOperationalProceduresForSharesTextBlock").unwrap();
+        assert!(markup.contains("<table>"));
+        assert!(markup.contains("<tr>"));
+        assert!(markup.contains("100株以上"));
+        assert!(!markup.contains("contextRef"));
+    }
+
+    #[test]
+    fn non_numeric_markup_does_not_stop_at_a_nested_fact() {
+        let html = r#"<ix:nonNumeric name="jpcrp_cor:OverviewOfOperationalProceduresForSharesTextBlock"><table><tr><th>株主に対する特典</th><td><ix:nonNumeric name="jpcrp_cor:OtherFact"><span>100株以上</span></ix:nonNumeric><table><tr><td>200株以上</td><td>2,000円分</td></tr></table></td></tr></table></ix:nonNumeric><p>外側</p>"#;
+        let markup =
+            non_numeric_markup(html, "OverviewOfOperationalProceduresForSharesTextBlock").unwrap();
+        assert!(markup.contains("100株以上"));
+        assert!(markup.contains("<tr><td>200株以上</td><td>2,000円分</td></tr>"));
+        assert!(!markup.contains("外側"));
     }
 
     #[test]

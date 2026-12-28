@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CompanyProfile } from "@/lib/api";
-import { businessDisplayLines, CompanyProfileCard } from "./company-profile";
+import { benefitDisplayText, businessDisplayLines, CompanyProfileCard } from "./company-profile";
 
 const base: CompanyProfile = {
   source: { doc_id: "S100TEST", submitted: "2026-06-20", period_end: "2026-03-31" },
@@ -108,6 +108,38 @@ describe("company profile", () => {
         text: "当社グループは2つの事業を営んでおります。なお、事業区分は報告セグメントと同一であります。",
       },
     ]);
+  });
+
+  it("formats a flattened shareholder benefit at sentence, share-count, list and note boundaries", () => {
+    const formatted = benefitDisplayText(
+      "1株主優待制度の内容株主ご優待券を贈呈 2対象者100株以上の株主 3贈呈基準年1回3月31日現在の株主に贈呈します。 持株数優待内容100株以上 500株未満①株主ご優待券20枚 (2,000円相当)500株以上 1,000株未満①株主ご優待券40枚 (4,000円相当) ※それぞれのいずれかを選択となります。",
+    );
+    expect(formatted).toMatch(/^1株主優待制度の内容/);
+    expect(formatted).toContain("\n2対象者");
+    expect(formatted).toContain("\n3贈呈基準");
+    expect(formatted).toContain("\n持株数");
+    expect(formatted).toContain("\n100株以上 500株未満");
+    expect(formatted).toContain("\n①株主ご優待券20枚");
+    expect(formatted).toContain("\n500株以上 1,000株未満");
+    expect(formatted).toContain("\n※それぞれのいずれかを選択となります。");
+    expect(formatted).not.toContain("100株以上\n500株未満");
+  });
+
+  it("formats bullets and section markers found in flattened benefit text", () => {
+    const formatted = benefitDisplayText(
+      "毎年7月31日現在の株主様に贈呈いたします。 ■7月31日現在の株主様で所有株式数が100株以上の株主様・リフト1日券割引チケット 7枚・温泉施設の割引チケット 2枚 ※10,000株以上はさらに特典があります。中間株主優待1月31日現在の株主様が対象です。(参考情報)2026年1月発行分",
+    );
+    expect(formatted).toContain("\n■7月31日現在");
+    expect(formatted).toContain("\n・リフト1日券割引チケット 7枚");
+    expect(formatted).toContain("\n・温泉施設の割引チケット 2枚");
+    expect(formatted).toContain("\n※10,000株以上はさらに特典があります。");
+    expect(formatted).toContain("\n中間株主優待");
+    expect(formatted).toContain("\n(参考情報)2026年1月発行分");
+  });
+
+  it("keeps line structure extracted from ixbrl as-is", () => {
+    const text = "100株以上 1,000円分を贈呈\n200株以上 2,000円分を贈呈";
+    expect(benefitDisplayText(text)).toBe(text);
   });
 
   it("shows an explicit absence of shareholder benefit as none", () => {

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 
-pub const COMPANY_PROFILE_VERSION: i64 = 1;
+pub const COMPANY_PROFILE_VERSION: i64 = 2;
 const BENEFIT_TEXT_CHARS: usize = 2000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +65,10 @@ pub fn extract_shareholder_benefit(rows: &[XbrlRow]) -> ShareholderBenefit {
             text: None,
         };
     };
+    benefit_from_html(raw)
+}
+
+fn benefit_from_html(raw: &str) -> ShareholderBenefit {
     let nodes = parse_html_fragment(raw);
     let text = benefit_text_from_table(&nodes).or_else(|| benefit_text_fallback(raw));
     let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
@@ -79,6 +83,28 @@ pub fn extract_shareholder_benefit(rows: &[XbrlRow]) -> ShareholderBenefit {
         status,
         text: Some(text),
     }
+}
+
+/// type=1 の本文iXBRLから株主優待を抜く。特典欄が読めなければ type=5 fallback に任せる
+pub fn extract_shareholder_benefit_from_xbrl_zip(zip_bytes: &[u8]) -> Option<ShareholderBenefit> {
+    let docs = crate::ixbrl::public_docs(zip_bytes).ok()?;
+    for (_, html) in docs {
+        let Some(markup) = crate::ixbrl::non_numeric_markup(
+            &html,
+            "OverviewOfOperationalProceduresForSharesTextBlock",
+        ) else {
+            continue;
+        };
+        let benefit = benefit_from_html(&markup);
+        if benefit
+            .text
+            .as_deref()
+            .is_some_and(|text| !text.trim().is_empty())
+        {
+            return Some(benefit);
+        }
+    }
+    None
 }
 
 fn truncate_chars(s: &str, n: usize) -> String {
@@ -1261,6 +1287,17 @@ mod tests {
         )]);
         assert_eq!(b.status, "present");
         assert!(b.text.unwrap().contains("1,000円分を贈呈"));
+    }
+
+    #[test]
+    fn benefit_xbrl_table_keeps_nested_rows() {
+        let html = r#"<html><body><ix:nonNumeric name="jpcrp_cor:OverviewOfOperationalProceduresForSharesTextBlock" contextRef="FilingDateInstant"><table><tr><th>株主名簿管理人</th><td>A信託</td></tr><tr><th>株主に対する特典</th><td><table><tr><td>100株以上</td><td>1,000円分を贈呈</td></tr><tr><td>200株以上</td><td>2,000円分を贈呈</td></tr></table></td></tr></table></ix:nonNumeric></body></html>"#;
+        let zip = zip_of(&[("XBRL/PublicDoc/0101010.htm", html.as_bytes())]);
+        let b = extract_shareholder_benefit_from_xbrl_zip(&zip).unwrap();
+        assert_eq!(b.status, "present");
+        let text = b.text.unwrap();
+        assert!(text.contains("100株以上 1,000円分を贈呈"), "{text}");
+        assert!(text.contains("\n200株以上 2,000円分を贈呈"), "{text}");
     }
 
     #[test]

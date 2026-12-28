@@ -25,6 +25,7 @@ feature = read("fixtures/company_profile.feature")
 for scenario in [
     "事業内容と売上構成と株主優待を表示する",
     "企業説明を段落と事業名の区切りで表示する",
+    "平坦化された株主優待を区切りが分かる行で表示する",
     "株主優待がないと明示されている",
     "単一セグメントでは売上構成表を出さない",
     "再抽出前は判定不能と区別する",
@@ -51,6 +52,7 @@ for text in [
     "株主優待",
     "BUSINESS_INITIAL_CHARS = 480",
     "businessDisplayLines",
+    "benefitDisplayText",
     "BENEFIT_INITIAL_CHARS = 1200",
     "最新の有価証券報告書時点",
     "該当欄から判定できません",
@@ -64,6 +66,10 @@ check("unknown と未取り込みを分ける", "株主優待をまだ取り込�
 for reason in ["not_tagged", "single_segment", "missing_labels", "unsupported_standard", "fetch_failed", "unreadable"]:
     check(f"売上構成の理由 {reason} がある", f"{reason}:" in component)
 check("売上構成の表に構成比がある", "構成比" in component and "revenue_ratio" in component)
+
+extractor = read("crates/adapter-batch/src/company_profile.rs")
+check("株主優待はtype=1を優先する", "extract_shareholder_benefit_from_xbrl_zip" in extractor)
+check("抽出版は2", "COMPANY_PROFILE_VERSION: i64 = 2" in extractor)
 
 api_ts = read("web/src/lib/api.ts")
 check("画面の型にcompany_profileがある", "company_profile: CompanyProfile | null" in api_ts)

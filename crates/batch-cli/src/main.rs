@@ -1225,21 +1225,28 @@ async fn fetch_doc(
     let mut segments_json = None;
     let mut company_profile_version = None;
     if company_profile && doc.kind == domain::disclosure::DocKind::Annual {
-        let benefit = adapter_batch::company_profile::extract_shareholder_benefit(&rows);
-        shareholder_benefit_status = Some(benefit.status);
-        shareholder_benefit_text = benefit.text;
-        let segments = match ed.fetch_ixbrl_zip(&doc.doc_id).await {
-            Ok(xbrl_zip) => {
-                adapter_batch::company_profile::extract_segments_from_xbrl_zip(&xbrl_zip)
-            }
+        let fallback = adapter_batch::company_profile::extract_shareholder_benefit(&rows);
+        let (benefit, segments) = match ed.fetch_ixbrl_zip(&doc.doc_id).await {
+            Ok(xbrl_zip) => (
+                adapter_batch::company_profile::extract_shareholder_benefit_from_xbrl_zip(
+                    &xbrl_zip,
+                )
+                .unwrap_or(fallback),
+                adapter_batch::company_profile::extract_segments_from_xbrl_zip(&xbrl_zip),
+            ),
             Err(e) => {
                 println!(
                     "{} {}: company profile xbrl fetch failed: {}",
                     doc.code, doc.doc_id, e.0
                 );
-                adapter_batch::company_profile::segments_fetch_failed()
+                (
+                    fallback,
+                    adapter_batch::company_profile::segments_fetch_failed(),
+                )
             }
         };
+        shareholder_benefit_status = Some(benefit.status);
+        shareholder_benefit_text = benefit.text;
         company_profile_version = (segments.unavailable_reason.as_deref() != Some("fetch_failed"))
             .then_some(adapter_batch::company_profile::COMPANY_PROFILE_VERSION);
         segments_json = Some(segments.json);
