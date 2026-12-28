@@ -68,9 +68,14 @@ const MIX: {
 ];
 
 /** 有報で固定と確認できた借入だけの割合。投資法人債・記載なしは分子に入れない */
-export function confirmedFixedRatio(rateMix: ReitDetail["rate_mix"]): number | null {
-  const debt = Object.values(rateMix).reduce((a, b) => a + b, 0);
-  return debt > 0 ? (rateMix.fixed + rateMix.swap_fixed + rateMix.swap_amount_only) / debt : null;
+export function confirmedFixedRatio(
+  d: Pick<ReitDetail, "balance" | "rate_mix" | "checks">,
+): number | null {
+  if (d.checks?.loans !== "一致" && d.checks?.loans !== "端数") return null;
+  const debt = d.balance.short_loans + d.balance.long_loans + d.balance.bonds;
+  return debt > 0
+    ? (d.rate_mix.fixed + d.rate_mix.swap_fixed + d.rate_mix.swap_amount_only) / debt
+    : null;
 }
 
 const HATCH =
@@ -124,7 +129,8 @@ export function ReitDebt({ code }: { code: string }) {
 }
 
 function Body({ d }: { d: ReitDetail }) {
-  const debt = Object.values(d.rate_mix).reduce((a, b) => a + b, 0);
+  const debt = d.balance.short_loans + d.balance.long_loans + d.balance.bonds;
+  const mixDebt = Object.values(d.rate_mix).reduce((a, b) => a + b, 0);
   const share = (v: number) => (debt > 0 ? v / debt : null);
   const sector = reitSectorLabel(d.sector);
   const unreliable = d.checks?.loans === "ずれ" || d.checks?.loans === "明細なし";
@@ -132,8 +138,8 @@ function Body({ d }: { d: ReitDetail }) {
     { label: "有利子負債", value: oku(debt) },
     {
       label: "固定金利の割合（確認分）",
-      value: pct(confirmedFixedRatio(d.rate_mix), 1),
-      sub: "固定明記・スワップ固定（額のみ含む）÷ 有利子負債",
+      value: pct(confirmedFixedRatio(d), 1),
+      sub: "固定明記・スワップ固定（額のみ含む）÷ 貸借対照表の有利子負債",
     },
     {
       label: "1年内に金利が見直される額",
@@ -217,7 +223,7 @@ function Body({ d }: { d: ReitDetail }) {
         ))}
       </dl>
 
-      <MixBar d={d} debt={debt} />
+      <MixBar d={d} debt={mixDebt} />
       <Ladder d={d} />
       {d.history.length > 1 && <History d={d} />}
       {d.detail && d.detail.loans.length > 0 && <Loans d={d} />}

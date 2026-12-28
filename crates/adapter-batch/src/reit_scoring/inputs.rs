@@ -778,12 +778,6 @@ fn build(
     if !price.as_ref().is_some_and(|v| v.valid) {
         provisional.push("missing_or_stale_price");
     }
-    if !actual_ready {
-        provisional.push("incomplete_or_stale_distribution");
-    }
-    if !finance_ready {
-        provisional.push("missing_or_stale_disclosure");
-    }
     for (key, v) in &mut values {
         if METRICS.iter().any(|m| m.key == *key) && !rules::valid_value(key, v.value) {
             v.valid = false;
@@ -800,6 +794,12 @@ fn build(
         if newest.is_some_and(|end| day.to_days() - end.to_days() > rules::DISCLOSURE_MAX_AGE) {
             *v = v.clone().stale();
         }
+    }
+    if !actual_ready || !values.get("actual_dpu").is_some_and(|v| v.valid) {
+        provisional.push("incomplete_or_stale_distribution");
+    }
+    if !finance_ready {
+        provisional.push("missing_or_stale_disclosure");
     }
     insert(&mut values, "price", price);
     Issuer {
@@ -1447,6 +1447,42 @@ mod tests {
         let issuer = run(rows, vec![], "2026-05-16");
         assert!(!issuer.values.contains_key("interest_cover"));
         assert!(!issuer.values.contains_key("interest_noi"));
+    }
+
+    #[test]
+    fn distribution_stale_at_scoring_day_is_provisional() {
+        let rows = vec![
+            actual(2500.0, "2024-07-02", "2025-01-01", "2025-02-15", "a"),
+            actual(2600.0, "2025-01-02", "2025-07-01", "2025-08-15", "b"),
+        ];
+        let price_day = d("2026-03-27");
+        let before = build(
+            "8951".into(),
+            "テスト投資法人".into(),
+            "office".into(),
+            rows.clone(),
+            Some(price(price_day)),
+            vec![],
+            price_day,
+        );
+        assert!(before.values["actual_dpu"].valid);
+        assert!(!before
+            .provisional
+            .contains(&"incomplete_or_stale_distribution"));
+
+        let after = build(
+            "8951".into(),
+            "テスト投資法人".into(),
+            "office".into(),
+            rows,
+            Some(price(price_day)),
+            vec![],
+            d("2026-03-29"),
+        );
+        assert!(!after.values["actual_dpu"].valid);
+        assert!(after
+            .provisional
+            .contains(&"incomplete_or_stale_distribution"));
     }
 
     #[test]

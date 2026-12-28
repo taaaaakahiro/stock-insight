@@ -20,8 +20,10 @@ fixture = read("fixtures/reit_reference_ranking.feature")
 for scenario in (
     "充足率が低いだけの銘柄は参考順位に含める",
     "価格や開示が古い銘柄は参考順位に含めない",
+    "評価基準日で確定分配が古くなった銘柄は参考順位に含めない",
     "画面は参考順位を順位の列に表示する",
     "固定金利割合は確認分だけを分子にする",
+    "借入明細の照合が取れないときは固定金利割合を出さない",
 ):
     check("Gherkinシナリオ", f"Scenario: {scenario}" in fixture, scenario)
 
@@ -50,6 +52,17 @@ check(
     "古い価格の Rust テスト",
     "stale_issuer_can_benchmark_but_receives_no_formal_or_reference_rank" in scoring,
     "stale price を参考順位から外すテストがない",
+)
+inputs = read("crates/adapter-batch/src/reit_scoring/inputs.rs")
+check(
+    "評価基準日で古くなった分配の Rust テスト",
+    "distribution_stale_at_scoring_day_is_provisional" in inputs,
+    "評価基準日での分配鮮度テストがない",
+)
+check(
+    "暫定理由は評価基準日で無効化した分配を使う",
+    'if !actual_ready || !values.get("actual_dpu").is_some_and(|v| v.valid)' in inputs,
+    "分配の暫定理由が評価基準日の有効性を見ていない",
 )
 
 # Scenario: 画面は参考順位を順位の列に表示する
@@ -89,15 +102,27 @@ debt = read("web/src/components/reit-debt.tsx")
 debt_test = read("web/src/components/reit-debt.test.tsx")
 check(
     "固定金利割合タイル",
-    "固定金利の割合（確認分）" in debt and "confirmedFixedRatio(d.rate_mix)" in debt,
+    "固定金利の割合（確認分）" in debt and "confirmedFixedRatio(d)" in debt,
     "詳細画面に固定金利割合がない",
 )
 check(
     "分子は固定明記とスワップ固定だけ",
-    "rateMix.fixed + rateMix.swap_fixed + rateMix.swap_amount_only" in debt
-    and "rateMix.bonds" not in debt.split("const HATCH")[0].split("confirmedFixedRatio")[-1]
-    and "rateMix.unknown" not in debt.split("const HATCH")[0].split("confirmedFixedRatio")[-1],
+    "d.rate_mix.fixed + d.rate_mix.swap_fixed + d.rate_mix.swap_amount_only" in debt
+    and "d.rate_mix.bonds" not in debt.split("const HATCH")[0].split("confirmedFixedRatio")[-1]
+    and "d.rate_mix.unknown" not in debt.split("const HATCH")[0].split("confirmedFixedRatio")[-1],
     "投資法人債または記載なしを分子に入れている",
+)
+check(
+    "固定金利割合の分母は貸借対照表の有利子負債",
+    "d.balance.short_loans + d.balance.long_loans + d.balance.bonds" in debt
+    and "uses the balance-sheet interest-bearing debt as the denominator" in debt_test,
+    "分母が貸借対照表の有利子負債でない",
+)
+check(
+    "照合不備では固定金利割合を出さない",
+    'd.checks?.loans !== "一致" && d.checks?.loans !== "端数"' in debt
+    and "returns null when loan detail reconciliation failed" in debt_test,
+    "照合不備の扱いがない",
 )
 check(
     "固定金利割合の単体テスト",
