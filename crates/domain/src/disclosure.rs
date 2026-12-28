@@ -409,6 +409,68 @@ pub fn normalize_text(raw: &str) -> String {
         .to_string()
 }
 
+/// 企業説明のように段落構造を残したい文章向けの整形。
+/// タグを除き、全角の英数字・記号を半角にそろえるのは `normalize_text` と同じだが、
+/// 本文中の改行と HTML の段落・改行・表の行は `\n` として残す。それ以外のタグ境界は
+/// 従来どおり空白として扱う。行内の空白は1つにし、空行は残さない。
+pub fn normalize_text_block(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    let mut tag = String::new();
+    for c in raw.chars() {
+        if c == '<' {
+            in_tag = true;
+            tag.clear();
+            continue;
+        }
+        if in_tag {
+            if c == '>' {
+                let t = tag.trim();
+                let name = t
+                    .trim_start_matches('/')
+                    .split(|x: char| x.is_whitespace() || x == '/')
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if matches!(
+                    name.as_str(),
+                    "br" | "p" | "div" | "tr" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+                ) {
+                    out.push('\n');
+                } else {
+                    out.push(' ');
+                }
+                in_tag = false;
+            } else {
+                tag.push(c);
+            }
+            continue;
+        }
+        let c = match c {
+            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+            '\u{3000}' => ' ',
+            _ => c,
+        };
+        if c == '\r' {
+            continue;
+        }
+        if c == '\n' {
+            out.push('\n');
+        } else if c.is_whitespace() {
+            out.push(' ');
+        } else {
+            out.push(c);
+        }
+    }
+    out.replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// 半期報告書が、同じ事業年度かそれより後の有報で古くなったか（不要なので消してよい）。
 /// EDINET の periodEnd は、半期報告書でも半期の末日ではなく事業年度の末日
 pub fn semiannual_superseded(semiannual_period_end: Date, annual_period_end: Date) -> bool {
@@ -453,6 +515,26 @@ mod tests {
         assert_eq!(
             normalize_text("<p>配当性向　３０％以上を</p>\n<p>目標と&nbsp;します。</p>"),
             "配当性向 30%以上を 目標と します。"
+        );
+    }
+
+    #[test]
+    fn normalize_text_block_keeps_line_structure() {
+        assert_eq!(
+            normalize_text_block(
+                "<p>3【事業の内容】</p><p>当社グループは、電子部品の販売を行っております。</p><p>電子部品事業………………当社が販売するほか、子会社においても販売しております。</p>"
+            ),
+            "3【事業の内容】\n当社グループは、電子部品の販売を行っております。\n電子部品事業………………当社が販売するほか、子会社においても販売しております。"
+        );
+        assert_eq!(
+            normalize_text_block("当社グループは、電子部品の販売を行っております。\n\n  電子部品事業………………当社が販売しております。  "),
+            "当社グループは、電子部品の販売を行っております。\n電子部品事業………………当社が販売しております。",
+            "CSVに入った改行も残し、行内の空白と空行だけは整理する"
+        );
+        assert_eq!(
+            normalize_text_block("<p><span>Data</span><span>Center</span>を運営しています。</p>"),
+            "Data Center を運営しています。",
+            "段落を作らないインラインタグの境界も従来どおり空白として残す"
         );
     }
 

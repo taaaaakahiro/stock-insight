@@ -26,7 +26,7 @@ pub struct EdinetDoc {
     pub signals: DividendSignals,
     pub dividend: Option<domain::dividend_evidence::DividendEvidence>,
     /// 「事業の内容」の文（先頭 domain::theme::BUSINESS_TEXT_CHARS 文字。項目がなければ空文字。
-    /// 注目テーマとの照合に使う）
+    /// 注目テーマとの照合と銘柄詳細の会社概要表示に使う）
     pub business_text: String,
     /// 株主優待の状態（present / none / unknown。株式の有報以外では None）
     pub shareholder_benefit_status: Option<String>,

@@ -24,6 +24,7 @@ def read(p):
 feature = read("fixtures/company_profile.feature")
 for scenario in [
     "事業内容と売上構成と株主優待を表示する",
+    "企業説明を段落と事業名の区切りで表示する",
     "株主優待がないと明示されている",
     "単一セグメントでは売上構成表を出さない",
     "再抽出前は判定不能と区別する",
@@ -49,6 +50,7 @@ for text in [
     "売上構成",
     "株主優待",
     "BUSINESS_INITIAL_CHARS = 480",
+    "businessDisplayLines",
     "BENEFIT_INITIAL_CHARS = 1200",
     "最新の有価証券報告書時点",
     "該当欄から判定できません",

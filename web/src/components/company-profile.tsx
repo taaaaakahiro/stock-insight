@@ -90,13 +90,131 @@ export function CompanyProfileCard({ profile }: { profile: CompanyProfile | null
   );
 }
 
+type BusinessDisplayLine =
+  | { kind: "heading"; text: string }
+  | { kind: "segment"; label: string; text: string }
+  | { kind: "paragraph"; text: string };
+
+/** 企業説明を画面表示用の行に分ける。語句は変えず、空白と区切りだけを使う */
+export function businessDisplayLines(text: string): BusinessDisplayLine[] {
+  const normalized = text.replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return [];
+  const lines = normalized.includes("\n")
+    ? normalized.split("\n")
+    : splitFlatTextAtSentences(normalized);
+  return lines.flatMap((line) => structuredLine(cleanSpaces(line)));
+}
+
+function cleanSpaces(text: string) {
+  return text.trim().replace(/[\t \u3000]+/g, " ");
+}
+
+/** 改行を失った旧データ向けの fallback。句点のあとを行の区切りにする */
+function splitFlatTextAtSentences(text: string) {
+  const source = cleanSpaces(text);
+  const lines: string[] = [];
+  let start = 0;
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] !== "。") continue;
+    let end = i + 1;
+    while (end < source.length && "」』）)]】".includes(source.charAt(end))) {
+      end++;
+    }
+    const line = source.slice(start, end).trim();
+    if (line) lines.push(line);
+    start = end;
+    i = end - 1;
+  }
+  const tail = source.slice(start).trim();
+  if (tail) lines.push(tail);
+  return lines;
+}
+
+const SEGMENT_LEADER_BODY = "…{4,}|‥{4,}|\\.{6,}";
+const SEGMENT_AT_START = new RegExp(
+  `^([^。…‥.\\s][^。]{0,39}?)(?:${SEGMENT_LEADER_BODY})\\s*(.*)$`,
+);
+const EMBEDDED_SEGMENT = new RegExp(
+  `[。]([」』）)\\]】]*)\\s*([^。…‥.\\s][^。]{0,39}?)((?:${SEGMENT_LEADER_BODY}))`,
+);
+
+function embeddedSegmentStart(text: string) {
+  const match = text.match(EMBEDDED_SEGMENT);
+  if (!match || match.index === undefined) return -1;
+  const [, , label = "", leader = ""] = match;
+  return match.index + match[0].length - label.length - leader.length;
+}
+
+function structuredLine(line: string): BusinessDisplayLine[] {
+  if (!line) return [];
+  const heading = line.match(/^((?:\d+\s*)?【[^】]+】)\s*(.*)$/);
+  if (heading) {
+    const [, headingText = "", rest = ""] = heading;
+    if (!rest) return [{ kind: "heading", text: headingText }];
+    return [{ kind: "heading", text: headingText }, ...structuredLine(rest)];
+  }
+  const segment = line.match(SEGMENT_AT_START);
+  if (segment) {
+    const [, label = "", body = ""] = segment;
+    const embeddedAt = embeddedSegmentStart(body);
+    if (embeddedAt >= 0) {
+      return [
+        {
+          kind: "segment",
+          label: label.trim(),
+          text: body.slice(0, embeddedAt).trim(),
+        },
+        ...structuredLine(body.slice(embeddedAt)),
+      ];
+    }
+    return [{ kind: "segment", label: label.trim(), text: body.trim() }];
+  }
+  const embeddedAt = embeddedSegmentStart(line);
+  if (embeddedAt > 0) {
+    const before = line.slice(0, embeddedAt).trim();
+    const lines: BusinessDisplayLine[] = before ? [{ kind: "paragraph", text: before }] : [];
+    return [...lines, ...structuredLine(line.slice(embeddedAt))];
+  }
+  return [{ kind: "paragraph", text: line }];
+}
+
 function ExpandableText({ text, initialChars }: { text: string; initialChars: number }) {
   const [open, setOpen] = useState(false);
   const long = text.length > initialChars;
   const shown = open || !long ? text : `${text.slice(0, initialChars)}…`;
+  const lines = businessDisplayLines(shown);
+  const keyCounts = new Map<string, number>();
+  const keyedLines = lines.map((line) => {
+    const base =
+      line.kind === "segment"
+        ? `${line.kind}:${line.label}:${line.text}`
+        : `${line.kind}:${line.text}`;
+    const occurrence = keyCounts.get(base) ?? 0;
+    keyCounts.set(base, occurrence + 1);
+    return { line, key: `${base}#${occurrence}` };
+  });
   return (
     <div>
-      <p className="whitespace-pre-line text-sm leading-relaxed">{shown}</p>
+      <div className="space-y-2 text-sm leading-relaxed">
+        {keyedLines.map(({ line, key }) => {
+          if (line.kind === "heading") {
+            return (
+              <p key={key} className="font-medium">
+                {line.text}
+              </p>
+            );
+          }
+          if (line.kind === "segment") {
+            return (
+              <div key={key} className="space-y-1">
+                <p className="font-medium">{line.label}</p>
+                {line.text && <p>{line.text}</p>}
+              </div>
+            );
+          }
+          return <p key={key}>{line.text}</p>;
+        })}
+      </div>
       {long && (
         <button
           type="button"

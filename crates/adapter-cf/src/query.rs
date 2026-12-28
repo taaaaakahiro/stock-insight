@@ -261,7 +261,7 @@ pub const STOCK_THEMES_DELETE: &str = "DELETE FROM stock_themes WHERE theme_id =
 /// 1つの言葉を「事業の内容」の文と突き合わせて入れる（? は theme_id, 言葉, 言葉）。先に当たった言葉を残す
 pub const STOCK_THEMES_MATCH: &str =
     "INSERT OR IGNORE INTO stock_themes (theme_id, code, matched_word) \
-     SELECT DISTINCT ?, code, ? FROM edinet_docs WHERE instr(business_text, ?) > 0";
+     SELECT DISTINCT ?, code, ? FROM edinet_docs WHERE instr(REPLACE(REPLACE(business_text, char(13), ' '), char(10), ' '), ?) > 0";
 pub const THEME_STOCKS: &str =
     "SELECT st.code, s.name, st.matched_word FROM stock_themes st LEFT JOIN stocks s ON s.code = st.code \
      WHERE st.theme_id = ? ORDER BY st.code";

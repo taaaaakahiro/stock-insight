@@ -77,11 +77,12 @@ pub fn validate_theme(name: &str, words: &[String]) -> Result<ThemeInput, ThemeE
     Ok(ThemeInput { name, words: out })
 }
 
-/// 「事業の内容」の文に言葉のどれかがあるか。あれば最初に見つかった言葉（D1 の instr と同じ、単純な部分一致）
+/// 「事業の内容」の文に言葉のどれかがあるか。あれば最初に見つかった言葉。改行は空白とみなす
 pub fn matched_word<'a>(business_text: &str, words: &'a [String]) -> Option<&'a str> {
+    let normalized = business_text.replace(['\r', '\n'], " ");
     words
         .iter()
-        .find(|w| business_text.contains(w.as_str()))
+        .find(|w| normalized.contains(w.as_str()))
         .map(String::as_str)
 }
 
@@ -134,6 +135,14 @@ mod tests {
             Some("半導体")
         );
         assert_eq!(matched_word(text, &words(&["防衛"])), None);
+        assert_eq!(
+            matched_word(
+                "当社グループは、パワー\n半導体の製造を行っております",
+                &words(&["パワー 半導体"])
+            ),
+            Some("パワー 半導体"),
+            "会社概要表示用に残した改行をまたいでも、空白区切りの言葉は従来どおり一致する"
+        );
     }
 
     #[test]

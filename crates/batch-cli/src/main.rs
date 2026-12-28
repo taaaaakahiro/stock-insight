@@ -1212,7 +1212,7 @@ async fn fetch_doc(
     } else {
         None
     };
-    // 「事業の内容」は注目テーマとの照合用に D1 にも短く持つ（項目がなければ空文字 = 読んだが無かった）
+    // 「事業の内容」は注目テーマとの照合と会社概要表示用に D1 にも短く持つ（項目がなければ空文字 = 読んだが無かった）
     let business_text = sections
         .iter()
         .find(|(s, _)| *s == domain::disclosure::Section::Business)
