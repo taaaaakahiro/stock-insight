@@ -4,15 +4,17 @@
 
 use crate::portfolio::{PAYOUT_WARN, PBR_WARN};
 
-/// 画面に出す銘柄数。AI は候補の中からこの件数まで選んで順位を付ける
+/// 画面に出す銘柄数の上限。AI は候補の中からこの件数まで選んで順位を付ける。
+/// 上限であってノルマではなく、おすすめできる銘柄が少なければ少ない件数で公開する
 pub const PICK_COUNT: usize = 10;
 /// AI に並べ替えと理由を依頼する、ルール順位の上位候補数（選択肢の母集団）
 pub const RERANK_POOL: usize = 20;
 /// AIの母集団と公開レコメンドに残す評価点（0-10）の下限。6未満はAIに渡さず、
 /// 公開レコメンドにもしない。評価点は財務加点の合計（value/financial/earnings/dividend）。
 pub const MIN_AI_QUALITY_SCORE: u8 = 6;
-/// 壊れた答えを捨てたあと、保存するのに最低限ほしい銘柄数
-pub const MIN_PICKS: usize = 5;
+/// 壊れた答えを捨てたあと、保存するのに最低限ほしい銘柄数。公開件数に下限はないため 1。
+/// 0件（有効な答えが1件もない）なら生成せず失敗として扱い、旧公開版を維持する
+pub const MIN_PICKS: usize = 1;
 /// これ以上の配当利回りは候補にしない。特別配当や株価の急落で一時的に高く見えていることが多く、
 /// 「増配が期待できて割安」とは別の話になるため（2026-10-22 の本番では 10.4% の銘柄が1位になった）
 pub const MAX_YIELD: f64 = 0.08;
@@ -88,7 +90,9 @@ impl Grade {
 
 impl Candidate {
     /// ルールに合うか: 利回りが分かっていて MAX_YIELD 未満、バリュー株、または「5年連続で配当あり かつ 通期で赤字なし」。
-    /// 保有していれば売りサイン（配当性向50%超・PBR1.5倍超。portfolio と同じ基準）が出る銘柄と、減配した銘柄はすすめない
+    /// 保有していれば売りサイン（配当性向50%超・PBR1.5倍超。portfolio と同じ基準）が出る銘柄と、減配した銘柄はすすめない。
+    /// 増配の根拠（raise_basis。増配余地・連続増配2年以上・累進配当のいずれか）がない銘柄は候補にしない。
+    /// 年平均増配率は実績の指標であって根拠には数えず、増配率だけが高い銘柄は候補にしない
     pub fn is_eligible(&self) -> bool {
         let yield_known = self
             .dividend_yield
@@ -100,6 +104,7 @@ impl Candidate {
             && (self.is_value == Some(true) || steady)
             && !sell_signal
             && self.dividend_cut != Some(true)
+            && self.raise_basis()
     }
 
     /// 満たしている条件の数（同じ評価の中で上から取るための目安）
@@ -394,6 +399,7 @@ pub fn validate_reranked(raw: &[RawPick], pool: &[Candidate]) -> Result<Validate
 mod tests {
     use super::*;
 
+    /// 増配の根拠（連続増配2年）を持つ候補。根拠なしの判定を試すときは consecutive_increases を None にする
     fn cand(code: &str, y: Option<f64>, value: bool, every: bool, no_loss: bool) -> Candidate {
         Candidate {
             code: code.into(),
@@ -401,6 +407,7 @@ mod tests {
             is_value: Some(value),
             dividend_every_year: Some(every),
             no_loss_years: Some(no_loss),
+            consecutive_increases: Some(2),
             ..Default::default()
         }
     }
@@ -411,6 +418,7 @@ mod tests {
             code: "1111".into(),
             dividend_yield: Some(0.03),
             is_value: Some(true),
+            consecutive_increases: Some(2),
             ..Default::default()
         };
         let mut b = a.clone();
@@ -456,6 +464,25 @@ mod tests {
             ..Default::default()
         };
         assert!(!unknown.is_eligible(), "5年分の判定がなければ候補にしない");
+        let mut no_basis = cand("1013", Some(0.03), true, true, true);
+        no_basis.consecutive_increases = None;
+        assert!(
+            !no_basis.is_eligible(),
+            "増配の根拠（増配余地・連続増配2年以上・累進配当）がなければ候補にしない"
+        );
+        no_basis.progressive_dividend = Some(true);
+        assert!(no_basis.is_eligible(), "累進配当なら根拠がある");
+        no_basis.progressive_dividend = None;
+        no_basis.policy_upside = Some(0.1);
+        assert!(no_basis.is_eligible(), "増配の余地が正なら根拠がある");
+        no_basis.policy_upside = Some(0.0);
+        assert!(!no_basis.is_eligible(), "余地が0なら根拠にならない");
+        no_basis.policy_upside = None;
+        no_basis.dividend_growth = Some(0.3);
+        assert!(
+            !no_basis.is_eligible(),
+            "年平均増配率は実績であって根拠に数えない。増配率だけでは候補にしない"
+        );
     }
 
     /// 業績の質と増配の実績を満たす候補（通期黒字・直近四半期 +10%・4四半期合計 +5%・一過性なし・年平均増配率 10%）
@@ -864,7 +891,8 @@ mod tests {
     }
 
     #[test]
-    fn needs_at_least_five_reasons() {
+    fn saves_even_a_single_valid_pick() {
+        // 公開件数に下限はない。有効な答えが1件でもあれば保存し、0件なら保存しない
         let c = rerank_pool();
         let all: Vec<RawPick> = c.iter().map(|x| raw(&x.code, "r")).collect();
         assert_eq!(
@@ -872,13 +900,12 @@ mod tests {
                 .unwrap()
                 .picks
                 .len(),
-            5
+            1
         );
         assert_eq!(
-            validate_reranked(&all[..MIN_PICKS - 1], &c)
-                .unwrap_err()
-                .kept,
-            4
+            validate_reranked(&all[..3], &c).unwrap().picks.len(),
+            3,
+            "10件未満でもその件数でよい"
         );
         assert_eq!(
             validate_reranked(&[], &c),
@@ -887,5 +914,11 @@ mod tests {
                 dropped: vec![]
             })
         );
+        // 1件だけ残って他が壊れていても保存する
+        let mut mixed: Vec<RawPick> = vec![raw(&c[0].code, "r")];
+        mixed.extend(c.iter().skip(1).take(4).map(|x| raw(&x.code, "  ")));
+        let v = validate_reranked(&mixed, &c).unwrap();
+        assert_eq!(v.picks.len(), 1);
+        assert_eq!(v.dropped.len(), 4);
     }
 }

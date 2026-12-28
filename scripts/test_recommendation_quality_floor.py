@@ -26,7 +26,7 @@ feature = read("fixtures/recommendation_quality_floor.feature")
 for scenario in [
     "評価点6の銘柄はAIの母集団に入る",
     "評価点5の銘柄はAIの母集団に入らない",
-    "評価点6以上が5件未満なら生成しない",
+    "評価点6以上が0件なら生成しない",
     "過去の履歴は変更しない",
 ]:
     check(f"シナリオがある: {scenario}", scenario in feature)
@@ -54,7 +54,7 @@ check(
     "build_and_save が filter_ai_pool を通っていない",
 )
 check(
-    "6以上が5件未満ならAIを呼ぶ前に止める",
+    "6以上が0件ならAIを呼ぶ前に止める",
     re.search(
         r"if picks\.len\(\) < MIN_PICKS \{.*?MIN_AI_QUALITY_SCORE",
         use_case,
@@ -74,8 +74,8 @@ check(
     "フィルタがAIへの入力より後になっている",
 )
 check(
-    "ちょうど5件なら保存する境界テストがある",
-    "fn saves_with_exactly_five_candidates_meeting_the_quality_floor" in use_case,
+    "ちょうど1件でも保存する境界テストがある",
+    "fn saves_with_exactly_one_candidate_meeting_the_quality_floor" in use_case,
     "境界テストがない",
 )
 check(
@@ -89,8 +89,8 @@ check(
     "統合テストがない",
 )
 check(
-    "6以上が5件未満のスキップテストがある",
-    "fn skips_when_fewer_than_five_candidates_meet_the_quality_floor" in use_case,
+    "6以上が0件のスキップテストがある",
+    "fn skips_when_no_candidate_meets_the_quality_floor" in use_case,
     "スキップテストがない",
 )
 

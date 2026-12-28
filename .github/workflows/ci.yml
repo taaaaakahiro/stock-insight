@@ -47,6 +47,7 @@ jobs:
       - run: python3 scripts/test_price_change.py
       - run: python3 scripts/test_stock_financial_quality.py
       - run: python3 scripts/test_recommendation_quality_floor.py
+      - run: python3 scripts/test_recommendation_raise_basis_and_count.py
       - run: python3 scripts/test_recommendation_tracking.py
       - run: python3 scripts/test_reit_rag.py
       - run: python3 scripts/test_reit_scoring.py
