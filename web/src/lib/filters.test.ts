@@ -9,6 +9,7 @@ import {
   metricGroupsFor,
   metricLabel,
   switchKind,
+  switchKindPreserving,
   toApiNumber,
   toQuery,
 } from "./filters";
@@ -114,6 +115,33 @@ describe("filters", () => {
     expect(metricLabel("dividend_yield", "reit")).toBe("分配金利回り");
     expect(metricLabel("yield_percentile", "etf")).toBe("利回りの過去5年比");
     expect(metricLabel("price", "etf")).toBe("価格");
+  });
+
+  it("restores each tab's conditions, sort, and page after opening REIT", () => {
+    const stock = {
+      ...DEFAULT_FILTERS,
+      markets: ["プライム"],
+      ranges: { dividend_yield_min: "4", pbr_max: "1" },
+      noLossYears: true,
+      sort: "pbr" as const,
+      order: "asc" as const,
+      page: 3,
+    };
+    let state = switchKindPreserving({ active: stock, snapshots: {} }, "reit");
+    expect(state.active.kind).toBe("reit");
+    expect(toQuery(state.active).get("kind")).toBe("reit");
+    expect(state.active.markets).toEqual([]);
+    expect(state.active.ranges).toEqual({ dividend_yield_min: "4" });
+
+    state = switchKindPreserving(state, "stock");
+    expect(state.active).toEqual(stock);
+
+    const updatedStock = { ...stock, query: "トヨタ", page: 4 };
+    state = switchKindPreserving({ ...state, active: updatedStock }, "reit");
+    state = switchKindPreserving(state, "etf");
+    expect(state.active.kind).toBe("etf");
+    state = switchKindPreserving(state, "stock");
+    expect(state.active).toEqual(updatedStock);
   });
 
   it("flags inputs that are not numbers", () => {

@@ -36,6 +36,13 @@ check(
 )
 check("案内コンポーネントは廃止", "ReitGateway" not in screening, "ReitGateway が残っている")
 
+# Scenario: REITを開いても一覧の条件は保持する
+check(
+    "種類切替は条件を退避・復元する",
+    "switchKindPreserving" in screening and "snapshots" in screening,
+    "条件退避を使った種類切替がない",
+)
+
 # Scenario: ETFタブは価格・分配金のみと明記する
 check(
     "ETFは価格・分配金のみの注記",

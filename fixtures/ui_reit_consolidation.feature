@@ -13,6 +13,12 @@ Feature: REIT関連機能のスクリーニングREITタブへの集約と、検
     Then `?kind=reit` のスクリーニングに付け替えて開く
     And 上位の画面タブにJ-REITランキングは表示しない
 
+  Scenario: REITを開いても一覧の条件は保持する
+    Given ユーザーが株式またはETFの一覧に条件を設定している
+    When 銘柄種類で「REIT」を選び、元の種類に戻る
+    Then 条件・並べ替え・ページが復元される
+    And REIT表示中はURLの銘柄種類が `kind=reit` のままである
+
   Scenario: ETFタブは価格・分配金のみと明記する
     Given ユーザーがスクリーニングを開いている
     When 銘柄種類で「ETF」を選ぶ

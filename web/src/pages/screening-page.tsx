@@ -8,7 +8,7 @@ import {
   X,
 } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { FilterPanel } from "@/components/filter-panel";
 import { ReitRanking } from "@/components/reit-ranking";
 import { ResultsTable } from "@/components/results-table";
@@ -27,12 +27,13 @@ import { useAuthState } from "@/lib/auth";
 import {
   activeConditions,
   type Filters,
+  type FiltersState,
   fromQuery,
   KINDS,
   type Kind,
   metricLabel,
   metricsFor,
-  switchKind,
+  switchKindPreserving,
   toQuery,
 } from "@/lib/filters";
 
@@ -58,9 +59,16 @@ const DEBOUNCE_MS = 300;
 
 export function ScreeningPage() {
   const { getToken } = useAuthState();
-  const [filters, setFilters] = useState<Filters>(() =>
-    fromQuery(new URLSearchParams(window.location.search)),
-  );
+  const [filterState, setFilterState] = useState<FiltersState>(() => ({
+    active: fromQuery(new URLSearchParams(window.location.search)),
+    snapshots: {},
+  }));
+  const filters = filterState.active;
+  const setFilters = (update: SetStateAction<Filters>) =>
+    setFilterState((state) => ({
+      ...state,
+      active: typeof update === "function" ? update(state.active) : update,
+    }));
   const query = useMemo(() => toQuery(filters).toString(), [filters]);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -119,7 +127,10 @@ export function ScreeningPage() {
 
   return (
     <div className="flex flex-col gap-4 md:gap-6">
-      <Tabs value={filters.kind} onValueChange={(v) => setFilters((f) => switchKind(f, v as Kind))}>
+      <Tabs
+        value={filters.kind}
+        onValueChange={(v) => setFilterState((state) => switchKindPreserving(state, v as Kind))}
+      >
         <TabsList aria-label="種類">
           {KINDS.map((k) => (
             <TabsTrigger key={k.key} value={k.key}>
