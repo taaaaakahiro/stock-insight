@@ -21,7 +21,7 @@ def read(p):
     return (WEB / p).read_text()
 
 
-# Scenario: スクリーニングのREIT種別はJ-REITランキングへの案内を出す
+# Scenario: J-REITランキングはスクリーニングのREIT種別に表示する
 screening = read("pages/screening-page.tsx")
 check(
     "REIT種別は一覧を取得しない",
@@ -29,12 +29,12 @@ check(
     and screening.index('filters.kind === "reit"') < screening.index("apiGet<StockPage>"),
     "取得前の早期リターンがない",
 )
-check("REITは案内だけ出す", "<ReitGateway />" in screening, "ReitGateway を描画していない")
 check(
-    "スクリーニングにセクター動向を出さない",
-    "ReitSectors" not in screening,
-    "ReitSectors の参照が残っている",
+    "REIT種別はランキングを直接出す",
+    "<ReitRanking />" in screening,
+    "ReitRanking を描画していない",
 )
+check("案内コンポーネントは廃止", "ReitGateway" not in screening, "ReitGateway が残っている")
 
 # Scenario: ETFタブは価格・分配金のみと明記する
 check(
@@ -43,8 +43,8 @@ check(
     "ETF の注記がない",
 )
 
-# Scenario: セクター動向・共通部品・自動適用（J-REITランキング）
-ranking = read("pages/reit-ranking-page.tsx")
+# Scenario: セクター動向・共通部品・自動適用（スクリーニングのREITタブ）
+ranking = read("components/reit-ranking.tsx")
 check("ランキングにセクター動向", "<ReitSectors" in ranking, "ReitSectors がない")
 check(
     "ランキングの絞り込みは共通部品",
@@ -85,6 +85,19 @@ check(
 # Scenario: 注目テーマはAIレコメンド内に表示する
 recommend = read("pages/recommend-page.tsx")
 app = read("App.tsx")
+
+# Scenario: 上位の画面タブにJ-REITランキングは表示しない / 旧URLの付け替え
+check("上位タブにREITランキングがない", '"reits"' not in app, "View やタブに reits が残っている")
+check(
+    "Appはランキングを直接描画しない",
+    "ReitRanking" not in app,
+    "App に ReitRanking が残っている",
+)
+check(
+    "旧 #reits は kind=reit に付け替える",
+    'case "#reits":' in app and 'params.set("kind", "reit")' in app and 'setView("screening")' in app,
+    "#reits から kind=reit への付け替えがない",
+)
 check("テーマはAIレコメンド内", "<ThemesPanel" in recommend, "ThemesPanel がない")
 check("注目テーマのタブはない", '"themes"' not in app, "View やタブに themes が残っている")
 check(

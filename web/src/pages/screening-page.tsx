@@ -10,6 +10,7 @@ import {
 import { Dialog } from "radix-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FilterPanel } from "@/components/filter-panel";
+import { ReitRanking } from "@/components/reit-ranking";
 import { ResultsTable } from "@/components/results-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,7 +73,7 @@ export function ScreeningPage() {
   }, [query]);
 
   useEffect(() => {
-    // REIT は J-REITランキングへの案内だけを出し、一覧は取りに行かない
+    // REIT は J-REITランキングを表示し、従来の一覧は取りに行かない
     if (filters.kind === "reit") return;
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => {
@@ -128,7 +129,7 @@ export function ScreeningPage() {
         </TabsList>
       </Tabs>
       {filters.kind === "reit" ? (
-        <ReitGateway />
+        <ReitRanking />
       ) : (
         <div className="grid gap-6 md:grid-cols-[18rem_1fr]">
           {/* PC は横に常に出す。欄の中のスクロールが端でページに抜けないようにする */}
@@ -287,26 +288,6 @@ export function ScreeningPage() {
         </div>
       )}
     </div>
-  );
-}
-
-/** REIT の一覧・絞り込みは J-REITランキングのタブに集約した */
-export function ReitGateway() {
-  return (
-    <section className="rounded-xl border p-6" aria-label="REITの案内">
-      <h2 className="text-sm font-medium">REITは「J-REITランキング」に集約しています</h2>
-      <p className="mt-2 text-sm text-muted-foreground">
-        セクター別の価格動向、用途や数値での絞り込み、定量評価のランキングと銘柄の比較は、J-REITランキングのタブにまとまっています。
-      </p>
-      <Button
-        className="mt-4"
-        onClick={() => {
-          window.location.hash = "reits";
-        }}
-      >
-        J-REITランキングを開く
-      </Button>
-    </section>
   );
 }
 
