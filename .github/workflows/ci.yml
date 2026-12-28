@@ -56,6 +56,7 @@ jobs:
       - run: python3 scripts/test_ui_restructure.py
       - run: python3 scripts/test_portfolio_signal_badge.py
       - run: python3 scripts/test_company_profile.py
+      - run: python3 scripts/test_deploy_manual.py
       - run: python3 scripts/test_docs_consistency.py
       - name: clippy (wasm32 / Worker)
         run: cargo clippy -p api-worker -p adapter-cf --target wasm32-unknown-unknown -- -D warnings

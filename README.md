@@ -136,6 +136,7 @@ curl -H "Authorization: Bearer $(curl -s localhost:9871/token/user_member)" loca
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub Actions Secrets | D1 HTTP API の宛先 |
 | `D1_DATABASE_ID` | GitHub Actions Secrets | 書き込み先の D1 |
 | `CLOUDFLARE_API_TOKEN` | GitHub Actions Secrets | D1 編集・R2 操作・Workers AI（意味検索使用時は Vectorize も必要） |
+| `CLOUDFLARE_DEPLOY_API_TOKEN` | GitHub Actions Secrets | `deploy-manual` 用。対象WorkerのEditor相当（`Workers Scripts Write` 以上）だけを持つデプロイ専用トークン |
 
 D1・R2 などのリソースは wrangler コマンドで作成します（一覧は [docs/03](docs/03_system_architecture.md#配置とバインディング)）。シークレットは `gh secret set` / `wrangler secret put` で設定します（手順は [docs/06](docs/06_secrets_and_repository.md)）。
 

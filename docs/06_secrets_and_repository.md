@@ -13,6 +13,7 @@
 | `CLOUDFLARE_ACCOUNT_ID` | Actions Secret / CLI環境 | D1・R2のアカウント |
 | `D1_DATABASE_ID` | Actions Secret / CLI環境 | バッチのD1接続先 |
 | `CLOUDFLARE_API_TOKEN` | Actions Secret / CLI環境 | バッチのD1編集・R2操作・Workers AI Read/Edit（両方）。意味検索使用時はVectorizeも必要 |
+| `CLOUDFLARE_DEPLOY_API_TOKEN` | Actions Secret | `deploy-manual` workflow のWorker versions upload/deploy。対象Worker `maaun-stock-insight` のEditor相当（API権限では `Workers Scripts Write` 以上）だけを持つ専用トークン。バッチ用トークンと分ける |
 | `JQUANTS_API_KEY` | Actions Secret / CLI環境 | 株価・財務取得 |
 | `JQUANTS_TDNET_ENABLED` | Actions Variable | TDnetアドオンを契約済みの場合、`true` でREITの分配予想PDFを日次取得 |
 | `EDINET_API_KEY` | Actions Secret / CLI環境 | EDINET取得 |

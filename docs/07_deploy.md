@@ -2,6 +2,8 @@
 
 対象はWorker `maaun-stock-insight` と同時配信する画面。コマンドはリポジトリルートで実行する。以下ではリポジトリの運用で使用する `npx wrangler@4.151.3` を使う。
 
+GitHub Actions の `deploy-manual` workflow も同じ対象へ反映できる。workflow は main のコミットだけを対象とし、そのコミットのCI成功を確認してからビルド・versions upload・100%切り替えを行う。Cloudflare 認証にはバッチ用ではなく `CLOUDFLARE_DEPLOY_API_TOKEN` を使う。DB変更を伴う公開やプレビューURLで個別確認が必要な公開では、この文書のバックアップ・マイグレーション・プレビュー確認を済ませてから実行する。必要な確認をworkflowだけで完了できない場合は、以下のローカル手順を使う。
+
 ## 公開前
 
 1. 公開するコミットを確定し、CI成功を確認する。mainの対象コミットからクリーンな作業ツリーを用意する。
