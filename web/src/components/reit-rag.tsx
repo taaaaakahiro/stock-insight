@@ -7,13 +7,45 @@ type Publication<T> = {
   status: "ready" | "not_generated";
   generated_at?: number;
   update_status?: string;
-  price_date?: string;
+  price_date?: string | null;
   items: T[];
 };
+type AxisKey = "income" | "debt" | "value";
+type AxisStatus = "positive" | "neutral" | "caution" | "unavailable";
 type Axis = {
-  status: "positive" | "neutral" | "caution" | "unavailable";
+  status: AxisStatus;
   reason: string;
   evidence_ids: string[];
+  score?: number | null;
+  coverage?: number;
+};
+type QuantitativeMetric = {
+  id: string;
+  metric_key: string;
+  label: string;
+  unit?: string | null;
+  value?: number | null;
+  percentile?: number | null;
+  status: string;
+  axis_weight: number;
+};
+type FixedAxis = {
+  status: AxisStatus;
+  score?: number | null;
+  coverage?: number;
+  metrics?: QuantitativeMetric[];
+  missing?: { metric_key: string; label: string; status: string }[];
+  red_flags?: { metric_key: string; metric_id: string; message: string; value: number }[];
+};
+type Quantitative = {
+  status: "ready" | "missing";
+  reason?: string;
+  as_of_date?: string;
+  total_score?: number | null;
+  coverage_pct?: number;
+  rank_eligible?: boolean;
+  audit_hold?: boolean;
+  price_date?: string;
 };
 type Evidence = {
   id: string;
@@ -28,11 +60,13 @@ type Assessment = {
   model: string;
   version: string;
   assessment: {
-    axes: Record<"income" | "debt" | "value", Axis>;
+    axes: Record<AxisKey, Axis>;
     facts: { topic: string; chunk_id: string; quote: string }[];
     missing_information: string[];
   };
   evidence: Evidence[];
+  axis_assessments?: Record<AxisKey, FixedAxis>;
+  quantitative?: Quantitative;
   document_issue?: string | null;
   verified_metrics?: {
     ltv?: number | null;
@@ -63,6 +97,46 @@ const directions: Record<string, string> = {
 };
 const percent = (v: number | null) =>
   v == null ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
+const axisOrder = [
+  ["income", "収益の安定性"],
+  ["debt", "借入の余裕"],
+  ["value", "価格の割安さ"],
+] as const;
+const axisStatusLabels: Record<AxisKey, Record<AxisStatus, string>> = {
+  income: {
+    positive: "安定性の目安あり",
+    neutral: "中間",
+    caution: "確認点あり",
+    unavailable: "判定保留",
+  },
+  debt: {
+    positive: "借入余裕の目安あり",
+    neutral: "中間",
+    caution: "確認点あり",
+    unavailable: "判定保留",
+  },
+  value: {
+    positive: "割安の目安あり",
+    neutral: "中間",
+    caution: "確認点あり",
+    unavailable: "判定保留",
+  },
+};
+const metricStatusLabels: Record<string, string> = {
+  missing: "未取得",
+  insufficient_peers: "比較対象不足",
+  not_rated: "評価対象外",
+  audit_hold: "原資料再確認中",
+};
+const scoreText = (v: number | null | undefined) => (typeof v === "number" ? v.toFixed(1) : "—");
+const coverageText = (v: number | null | undefined) =>
+  typeof v === "number" ? `${(v * 100).toFixed(0)}%` : "—";
+const metricValueText = (value: number | null | undefined, unit: string | null | undefined) => {
+  if (typeof value !== "number") return "—";
+  if (unit === "ratio") return `${(value * 100).toFixed(1)}%`;
+  if (unit === "times") return `${value.toFixed(2)}倍`;
+  return value.toLocaleString("ja-JP", { maximumFractionDigits: 2 });
+};
 
 function usePublication<T>(path: string) {
   const { getToken } = useAuthState();
@@ -140,28 +214,56 @@ export function ReitAssessmentContent({
       {item && (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
-            {(
-              [
-                ["income", "収益の安定性"],
-                ["debt", "借入の余裕"],
-                ["value", "価格の割安さ"],
-              ] as const
-            ).map(([key, label]) => {
+            {axisOrder.map(([key, label]) => {
               const axis = item.assessment.axes[key];
+              const fixed = item.axis_assessments?.[key];
+              const score = axis.score ?? fixed?.score;
+              const coverage = axis.coverage ?? fixed?.coverage;
               return (
                 <article key={key} className="rounded-xl border p-4">
                   <h4 className="text-sm">{label}</h4>
-                  <p className="my-2 font-medium">
-                    {
-                      {
-                        positive: "余裕の目安あり",
-                        neutral: "中間",
-                        caution: "確認点あり",
-                        unavailable: "判定保留",
-                      }[axis.status]
-                    }
-                  </p>
-                  <p className="text-sm text-muted-foreground">{axis.reason}</p>
+                  <p className="my-2 font-medium">{axisStatusLabels[key][axis.status]}</p>
+                  <dl className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <dt className="text-muted-foreground">軸スコア</dt>
+                      <dd>{scoreText(score)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">入力充足率</dt>
+                      <dd>{coverageText(coverage)}</dd>
+                    </div>
+                  </dl>
+                  <p className="mt-2 text-sm text-muted-foreground">{axis.reason}</p>
+                  {fixed?.red_flags?.length ? (
+                    <ul className="mt-2 flex flex-col gap-1 text-xs">
+                      {fixed.red_flags.map((flag) => (
+                        <li key={flag.metric_id}>確認条件: {flag.message}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {fixed?.missing?.length ? (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      不足指標: {fixed.missing.map((metric) => metric.label).join("、")}
+                    </p>
+                  ) : null}
+                  {fixed?.metrics?.length ? (
+                    <details className="mt-3 text-xs">
+                      <summary className="cursor-pointer">
+                        定量指標（{fixed.metrics.length}件）
+                      </summary>
+                      <ul className="mt-2 flex flex-col gap-1 text-muted-foreground">
+                        {fixed.metrics.map((metric) => (
+                          <li key={metric.id}>
+                            {metric.label}: {metricValueText(metric.value, metric.unit)}
+                            {typeof metric.percentile === "number" &&
+                              ` / 相対位置 ${metric.percentile.toFixed(1)}`}
+                            {metric.status !== "scored" &&
+                              ` / ${metricStatusLabels[metric.status] ?? "未採用"}`}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
                 </article>
               );
             })}
@@ -170,6 +272,30 @@ export function ReitAssessmentContent({
             <p role="note" className="rounded-lg border p-3 text-sm">
               {item.document_issue}
             </p>
+          )}
+          {item.quantitative && (
+            <div className="rounded-xl border p-3">
+              <h4 className="text-sm font-medium">定量評価の根拠</h4>
+              {item.quantitative.status === "ready" ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  定量評価基準日: {item.quantitative.as_of_date ?? "—"} ・ 総合スコア:{" "}
+                  {scoreText(item.quantitative.total_score)} ・ 入力充足率:{" "}
+                  {typeof item.quantitative.coverage_pct === "number"
+                    ? `${item.quantitative.coverage_pct}%`
+                    : "—"}
+                  {item.quantitative.rank_eligible === false && " ・ 順位対象外の条件あり"}
+                  {item.quantitative.audit_hold === true &&
+                    " ・ 出典再確認中のため総合点と全体充足率は保留"}
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {item.quantitative.reason ?? "公開済みの定量評価を確認できません。"}
+                </p>
+              )}
+              <p className="mt-1 text-xs text-muted-foreground">
+                軸スコアと相対位置はJ-REIT全体との比較であり、絶対的な安全性や投資成果を示しません。
+              </p>
+            </div>
           )}
           {item.verified_metrics && (
             <div className="rounded-xl border p-3">

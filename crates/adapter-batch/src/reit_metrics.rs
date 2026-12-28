@@ -164,19 +164,6 @@ pub fn evaluate(numbers: &Value, profile: &Value, as_of: Date) -> Value {
             }
         }
     }
-    let maturity = out["maturing_ratio"].as_f64();
-    let repricing = out["reprice_ratio"]
-        .as_f64()
-        .zip(out["reprice_max_ratio"].as_f64());
-    out["assessment_ready"] = json!(
-        maturity.is_some()
-            && repricing.is_some_and(|(lo, hi)| hi <= 0.2 || lo >= 0.4 || (lo > 0.2 && hi < 0.4))
-    );
-    out["positive_allowed"] = json!(
-        total / assets <= 0.45
-            && maturity.is_some_and(|m| m <= 0.2)
-            && repricing.is_some_and(|(_, hi)| hi <= 0.2)
-    );
     out["ltv"] = json!(total / assets);
     out["quality"] = json!("verified");
     out["reason"] = json!("同一期末の貸借対照表で検証済み");
@@ -230,7 +217,6 @@ mod tests {
             n["observations"].as_object_mut().unwrap().remove(key);
             let result = evaluate(&n, &profile(), Date::parse("2026-10-26").unwrap());
             assert!(result["ltv"].is_null(), "missing {key} must withhold LTV");
-            assert_ne!(result["positive_allowed"], true);
         }
     }
     #[test]
@@ -244,7 +230,7 @@ mod tests {
         );
     }
     #[test]
-    fn unknown_repricing_does_not_allow_positive() {
+    fn repricing_range_is_reported_without_an_assessment_gate() {
         let mut n = numbers();
         n["ladder"] = json!([{"item":"長期借入金","amounts":[50,80,80,80,60,50]},{"item":"投資法人債","amounts":[0,0,0,0,0,50]}]);
         let mut p = profile();
@@ -253,9 +239,9 @@ mod tests {
         p["reprice_1y_max"] = json!(50);
         let now = Date::parse("2026-10-26").unwrap();
         let v = evaluate(&n, &p, now);
-        assert_eq!(v["assessment_ready"], true);
-        assert_eq!(v["positive_allowed"], true);
-        p["reprice_1y_max"] = json!(400);
-        assert_eq!(evaluate(&n, &p, now)["assessment_ready"], false);
+        assert!((v["reprice_ratio"].as_f64().unwrap() - 50.0 / 450.0).abs() < 1e-9);
+        assert!((v["reprice_max_ratio"].as_f64().unwrap() - 50.0 / 450.0).abs() < 1e-9);
+        assert!(v.get("assessment_ready").is_none());
+        assert!(v.get("positive_allowed").is_none());
     }
 }

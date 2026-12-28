@@ -194,7 +194,7 @@ function Detail({ d }: { d: StockDetail }) {
             </TabsContent>
             <TabsContent value="assessment" forceMount className="pt-4">
               <p className="mb-3 text-xs text-muted-foreground">
-                有価証券報告書の記述に基づく定性チェック。点数や順位の比較ではなく、見落としがないかを確認するための評価です。
+                定量評価で固定した3軸判定と有価証券報告書の原文引用を確認する画面。点数や順位の比較ではなく、判定の根拠と見落としを確認するための評価です。
               </p>
               <ReitAssessment code={s.code} />
             </TabsContent>

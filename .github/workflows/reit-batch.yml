@@ -150,11 +150,12 @@ jobs:
         run: ./batch-cli reit-rag --stage archive --shard ${{ matrix.shard }} --shards 4 --max-minutes 100
 
   reit-rag-prepare:
-    needs: [gate, build, preflight, reit-rag-archive]
+    needs: [gate, build, preflight, reit-rag-archive, reit-scoring]
     if: >-
       ${{ !cancelled() && needs.preflight.result == 'success' && needs.build.result == 'success' &&
           (needs.reit-rag-archive.result == 'success' ||
-           needs.gate.outputs.mode == 'resume') }}
+           needs.gate.outputs.mode == 'resume') &&
+          (needs.gate.outputs.mode != 'full' || needs.reit-scoring.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 105
     outputs:
