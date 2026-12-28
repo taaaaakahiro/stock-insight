@@ -69,6 +69,7 @@ python3 scripts/test_dividend_breakdowns.py
 python3 scripts/test_dividend_growth.py
 python3 scripts/test_price_change.py
 python3 scripts/test_stock_financial_quality.py
+python3 scripts/test_recommendation_quality_floor.py
 python3 scripts/test_recommendation_tracking.py
 python3 scripts/test_reit_rag.py
 python3 scripts/test_reit_scoring.py
@@ -76,6 +77,8 @@ python3 scripts/test_reit_analysis_redesign.py
 python3 scripts/test_diagnose_cloudflare.py
 python3 scripts/test_reit_workflow_gate.py
 python3 scripts/test_ui_restructure.py
+python3 scripts/test_portfolio_signal_badge.py
+python3 scripts/test_company_profile.py
 python3 scripts/test_docs_consistency.py
 cargo clippy -p api-worker -p adapter-cf --target wasm32-unknown-unknown -- -D warnings
 pnpm --dir web lint

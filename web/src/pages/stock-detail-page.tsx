@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
+import { CompanyProfileCard } from "@/components/company-profile";
 import { DividendPolicy } from "@/components/dividend-policy";
 import { DocPreview } from "@/components/doc-preview";
 import { PortfolioToggle } from "@/components/portfolio-toggle";
@@ -159,6 +160,12 @@ function Detail({ d }: { d: StockDetail }) {
           {jstDateTime(s.fetched_at)}。
         </p>
       </header>
+
+      {stock && (
+        <section aria-label="会社概要">
+          <CompanyProfileCard profile={d.company_profile} />
+        </section>
+      )}
 
       {kind === "reit" && (
         <section aria-label="REITの評価">

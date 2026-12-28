@@ -26,7 +26,7 @@
 | `indicators_latest` | 銘柄コード。最新の計算指標。年平均増配率 `dividend_growth`（直近5期以内の年次DPSを期末日の実経過年数で年率化したCAGR。株式のみ）は [0028](../migrations/0028_dividend_growth.sql)。直近3か月騰落率 `price_change_3m`・1年高値からの下落率 `drop_from_high_1y` は [0029](../migrations/0029_price_change.sql) |
 | `batch_runs` | 実行ID。指標計算の日時・件数・成否 |
 | `sync_state` | キー。取得カーソル・更新時刻・実行状態 |
-| `edinet_docs` | 銘柄コード・書類種類。最新の配当方針・事業内容 |
+| `edinet_docs` | 銘柄コード・書類種類。最新の配当方針・事業内容・株主優待・売上構成 |
 | `users` | ClerkユーザーID。利用許可・管理者判定のキャッシュ |
 | `login_events` | 自動採番ID。認証情報の再確認記録 |
 | `portfolio_items` | ユーザーID・銘柄コード。登録日時、取得日、取得価格、価格基準日 |
@@ -46,7 +46,7 @@
 |---|---|
 | `recommendations` | 株価日・順位。最新表示用の結果キャッシュ |
 | `recommendation_runs` | 試行ID。基準日・元バッチ・版・入力・応答・状態・公開時刻 |
-| `recommendation_candidates` | 試行ID・銘柄コード。当時の指標とルール順位、公開順位・評価・理由 |
+| `recommendation_candidates` | 試行ID・銘柄コード（新規の試行は評価点6以上、既存の履歴は生成時のまま）。当時の指標とルール順位、公開順位・評価・理由 |
 | `recommendation_tracking_meta` | キー。旧結果の移行済みマーカー |
 | `evaluation_market_data` | 観測ID。終値・分割係数・観測時刻。訂正は追記 |
 | `evaluation_batches` | 評価ID。価格基準日・暦・レポート・状態 |
@@ -76,6 +76,6 @@
 
 ## 原本と保持
 
-R2の `jquants/bars/`・`jquants/fins/` に取得原本、`edinet/<code>/` に最新の抽出文章、`rag/` にREIT分析の原本・解析・入出力を保存する。API WorkerにR2 bindingはなく、公開結果はD1から返す。
+R2の `jquants/bars/`・`jquants/fins/` に取得原本、`edinet/<code>/` に最新の抽出文章、`rag/` にREIT分析の原本・解析・入出力を保存する。会社概要の抽出結果はD1 `edinet_docs` に保持し、API WorkerにR2 bindingはなく、公開結果はD1から返す。
 
 株価履歴は最後の価格日から1861日以内に切り詰める。EDINET配当方針は種類ごとの最新を置換・整理する。REIT最新値は古い期で上書きしない。その他の履歴・分析結果に一律の自動削除期限はない。

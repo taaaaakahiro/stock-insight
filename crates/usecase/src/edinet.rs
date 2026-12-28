@@ -28,6 +28,14 @@ pub struct EdinetDoc {
     /// 「事業の内容」の文（先頭 domain::theme::BUSINESS_TEXT_CHARS 文字。項目がなければ空文字。
     /// 注目テーマとの照合に使う）
     pub business_text: String,
+    /// 株主優待の状態（present / none / unknown。株式の有報以外では None）
+    pub shareholder_benefit_status: Option<String>,
+    /// 株主優待の本文（プレーンテキスト）
+    pub shareholder_benefit_text: Option<String>,
+    /// 報告セグメントの売上構成JSON。取得できない理由だけのJSONも入る
+    pub segments_json: Option<String>,
+    /// 会社概要の抽出版。fetch_failed で再取得対象に残すときは None
+    pub company_profile_version: Option<i64>,
 }
 
 /// 取り込みの計画

@@ -8,6 +8,9 @@ use crate::portfolio::{PAYOUT_WARN, PBR_WARN};
 pub const PICK_COUNT: usize = 10;
 /// AI に並べ替えと理由を依頼する、ルール順位の上位候補数（選択肢の母集団）
 pub const RERANK_POOL: usize = 20;
+/// AIの母集団と公開レコメンドに残す評価点（0-10）の下限。6未満はAIに渡さず、
+/// 公開レコメンドにもしない。評価点は財務加点の合計（value/financial/earnings/dividend）。
+pub const MIN_AI_QUALITY_SCORE: u8 = 6;
 /// 壊れた答えを捨てたあと、保存するのに最低限ほしい銘柄数
 pub const MIN_PICKS: usize = 5;
 /// これ以上の配当利回りは候補にしない。特別配当や株価の急落で一時的に高く見えていることが多く、

@@ -8,7 +8,7 @@
 株式・REIT・ETFの上場銘柄を対象に、次を日次で実行します。
 
 1. JPXの一覧から銘柄マスタを同期し、J-Quants から終値・分割・財務・配当予想を前回の続きから取得
-2. EDINET から有報・半期報告書の配当方針・事業内容、投資法人の借入・物件情報を取得
+2. EDINET から有報・半期報告書の配当方針、有報の事業内容・株主優待・売上構成、投資法人の借入・物件情報を取得
 3. 指標を計算して D1 に保存し、取得した原本は R2 に保存
 4. 条件を満たす日は AI レコメンドを生成し、REIT 取得・AI 分析・J-REIT 定量評価を `reit-batch` workflow で実行
 
@@ -117,7 +117,7 @@ curl -H "Authorization: Bearer $(curl -s localhost:9871/token/user_member)" loca
 | --- | --- |
 | `GET /api/me` | ログイン中のユーザー（管理者かどうかを含む） |
 | `GET /api/stocks` | スクリーニング一覧。種類・検索語・業種・市場・規模・判定フラグ・`<指標>_min` / `<指標>_max`・`sort`・`order`・`page`（50件ずつ）。指標と条件の一覧は [docs/10](docs/10_api.md) |
-| `GET /api/stocks/:code` | 銘柄詳細（指標・業績・株価/利回り系列・配当方針・REIT情報） |
+| `GET /api/stocks/:code` | 銘柄詳細（指標・業績・株価/利回り系列・会社概要・配当方針・REIT情報） |
 | `GET /api/stocks/:code/edinet` | 有報・半期報告書（EDINET、最新1通ずつ）から拾った配当方針の手がかりと該当の文 |
 | `GET/PUT/DELETE /api/portfolio*` | 本人のポートフォリオと取得日の設定 |
 | `GET/POST /api/recommendations*` | AIレコメンド・履歴・成績・作り直し（管理者のみ） |
@@ -132,7 +132,7 @@ curl -H "Authorization: Bearer $(curl -s localhost:9871/token/user_member)" loca
 | キー名 | 設定先 | 用途 |
 | --- | --- | --- |
 | `JQUANTS_API_KEY` | GitHub Actions Secrets | J-Quants API（株価・財務の取得） |
-| `EDINET_API_KEY` | GitHub Actions Secrets | EDINET API v2（有報・半期報告書の配当方針の文章） |
+| `EDINET_API_KEY` | GitHub Actions Secrets | EDINET API v2（有報・半期報告書の文章と有報XBRL） |
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub Actions Secrets | D1 HTTP API の宛先 |
 | `D1_DATABASE_ID` | GitHub Actions Secrets | 書き込み先の D1 |
 | `CLOUDFLARE_API_TOKEN` | GitHub Actions Secrets | D1 編集・R2 操作・Workers AI（意味検索使用時は Vectorize も必要） |

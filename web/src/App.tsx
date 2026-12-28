@@ -90,7 +90,7 @@ function SignedIn() {
 
 function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const [view, setView] = useState<View>(viewFromHash);
-  const { codes } = usePortfolio();
+  const { codes, signaledCount } = usePortfolio();
   // `/stocks/<コード>` は銘柄の詳細。それ以外はタブ（スクリーニング / ポートフォリオ）
   const detailCode = stockCodeFromPath(usePath());
 
@@ -146,6 +146,16 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
                 <TabsTrigger value="portfolio">
                   ポートフォリオ
                   {codes.size > 0 && <span className="ml-1 tabular-nums">({codes.size})</span>}
+                  {signaledCount != null && signaledCount > 0 && (
+                    <span
+                      title={`売りサインが${signaledCount}銘柄に出ています`}
+                      className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full border border-expensive/40 bg-expensive/15 px-1 text-[10px] font-medium text-expensive tabular-nums"
+                    >
+                      <span className="sr-only">売りサイン</span>
+                      {signaledCount}
+                      <span className="sr-only">銘柄</span>
+                    </span>
+                  )}
                 </TabsTrigger>
                 <TabsTrigger value="reits">J-REITランキング</TabsTrigger>
                 <TabsTrigger value="recommend">AIレコメンド</TabsTrigger>

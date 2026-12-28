@@ -223,6 +223,25 @@ impl D1Store {
         Ok(rows.iter().filter_map(doc_ref).collect())
     }
 
+    /// 会社概要を再抽出する株式の有報。抽出版がない・古いものと、type=1 の取得に失敗したもの
+    pub async fn edinet_docs_for_company_profile_refetch(&self) -> Result<Vec<DocRef>, PortError> {
+        let rows = self
+            .query(&Stmt {
+                sql: format!(
+                    "SELECT e.code, e.doc_kind, e.doc_id, e.submitted, e.period_end FROM edinet_docs e \
+                     JOIN stocks s ON s.code = e.code AND s.kind = 'stock' \
+                     WHERE e.doc_kind = 'annual' \
+                       AND (COALESCE(e.company_profile_version, 0) < {} \
+                         OR json_extract(e.segments_json, '$.unavailable_reason') = 'fetch_failed') \
+                     ORDER BY e.submitted, e.doc_id",
+                    crate::company_profile::COMPANY_PROFILE_VERSION
+                ),
+                params: vec![],
+            })
+            .await?;
+        Ok(rows.iter().filter_map(doc_ref).collect())
+    }
+
     pub async fn save_edinet_docs(&self, docs: &[EdinetDoc], now: i64) -> Result<(), PortError> {
         for s in edinet_docs_stmts(docs, now) {
             self.exec(&s).await?;
