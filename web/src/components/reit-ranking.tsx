@@ -299,7 +299,7 @@ export function ReitRanking() {
                       "比較",
                       "全体 / 用途順位（参考）",
                       "銘柄 / 用途",
-                      "価格時点",
+                      "株価",
                       "確定12か月利回り",
                       "予想年利回り",
                       ...(profile === "total" ? [] : ["評価軸の得点率"]),
@@ -344,7 +344,9 @@ export function ReitRanking() {
                         </a>
                         <div className="text-xs text-muted-foreground">{sectorLabel(r.sector)}</div>
                       </th>
-                      <td className="px-2 py-2 tabular-nums">{r.price_date ?? "—"}</td>
+                      <td className="px-2 py-2 tabular-nums">
+                        {metricNumber(r.price, "JPY/unit")}
+                      </td>
                       <td className="px-2 py-2 tabular-nums">
                         {metricNumber(r.actual_yield, "ratio")}
                       </td>

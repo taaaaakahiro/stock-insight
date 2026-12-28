@@ -74,6 +74,7 @@ python3 scripts/test_recommendation_raise_basis_and_count.py
 python3 scripts/test_recommendation_tracking.py
 python3 scripts/test_reit_rag.py
 python3 scripts/test_reit_scoring.py
+python3 scripts/test_reit_ranking_price.py
 python3 scripts/test_reit_analysis_redesign.py
 python3 scripts/test_reit_reference_ranking.py
 python3 scripts/test_diagnose_cloudflare.py

@@ -46,14 +46,38 @@ struct Row {
     detail_json: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct RankingRow {
+    summary_json: String,
+    price: Option<f64>,
+}
+
 fn parse(s: &str) -> Result<Value> {
     serde_json::from_str(s).map_err(|_| Error::RustError("invalid saved J-REIT score JSON".into()))
 }
 
+const RANKINGS_SQL: &str = "SELECT summary_json,json_extract(detail_json,'$.values.price.value') AS price FROM reit_scores WHERE run_id=? ORDER BY ticker";
+
+fn put_price(summary: &mut Value, price: Value) {
+    if summary.get("price").is_none_or(Value::is_null) {
+        summary["price"] = price;
+    }
+}
+
 pub async fn rankings(db: &D1Database, run: &Run) -> Result<Vec<Value>> {
-    let rows = db.prepare("SELECT summary_json,NULL AS detail_json FROM reit_scores WHERE run_id=? ORDER BY ticker")
-        .bind(&[run.run_id.as_str().into()])?.all().await?.results::<Row>()?;
-    rows.iter().map(|r| parse(&r.summary_json)).collect()
+    let rows = db
+        .prepare(RANKINGS_SQL)
+        .bind(&[run.run_id.as_str().into()])?
+        .all()
+        .await?
+        .results::<RankingRow>()?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut item = parse(&row.summary_json)?;
+        put_price(&mut item, json!(row.price));
+        items.push(item);
+    }
+    Ok(items)
 }
 
 pub async fn details(db: &D1Database, run: &Run, codes: &[String]) -> Result<Vec<Value>> {
@@ -66,7 +90,10 @@ pub async fn details(db: &D1Database, run: &Run, codes: &[String]) -> Result<Vec
             .first::<Row>(None)
             .await?;
         if let Some(row) = row {
-            items.push(json!({"summary":parse(&row.summary_json)?,"detail":parse(row.detail_json.as_deref().unwrap_or("null"))?}));
+            let mut summary = parse(&row.summary_json)?;
+            let detail = parse(row.detail_json.as_deref().unwrap_or("null"))?;
+            put_price(&mut summary, detail["values"]["price"]["value"].clone());
+            items.push(json!({"summary":summary,"detail":detail}));
         }
     }
     Ok(items)

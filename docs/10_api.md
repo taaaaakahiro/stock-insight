@@ -103,4 +103,4 @@ J-REIT の `dividend` は1口当たりの年額（12か月分の会社予想を�
 
 `profile=total|distribution|profitability|finance|nav|valuation`（既定は `total`）。`sector` は用途コード、`min_yield` は確定12か月利回りの下限、`max_floating_ratio`・`max_ltv` は上限（各比率は小数）、`min_coverage` は充足率下限（0〜100）。閾値を指定した指標が欠損の場合は除外する。正式順位は `rank`、`sector_rank`、参考順位は `reference_rank`、`reference_sector_rank`。暫定評価の正式順位は `null` だが、暫定理由が低充足率だけで充足率20%以上なら参考順位を返す。価格・確定分配・財務開示の欠損または古さがある銘柄と、充足率20%未満の銘柄の参考順位は `null`。並びは銘柄ごとに参考順位を優先し、参考順位がなければ正式順位を使い、どちらもない銘柄を後ろにする。日付指定時は `as_of` 以下で最新の公開版を返す。
 
-応答は `status`、`run`、`items`。未公開は `not_generated` と空配列。ランキングの `items` は順位と要約、詳細・比較の `items` は `summary` と `detail`（カテゴリ・指標内訳・数値と出典・履歴）を持つ。比較の出力順は指定順。明示的に `run_id` を指定すると該当の公開版に固定する。Clerk認証が必要。キャッシュは `private, no-store`。[評価・データ仕様](20_reit_scoring.md)。
+応答は `status`、`run`、`items`。未公開は `not_generated` と空配列。ランキングの `items` は順位と要約。詳細・比較の `items` は `summary` と `detail`（カテゴリ・指標内訳・数値と出典・履歴）を持つ。要約には株価 `price`（円/口、未取得はnull）と価格基準日 `price_date` を含める。比較の出力順は指定順。明示的に `run_id` を指定すると該当の公開版に固定する。Clerk認証が必要。キャッシュは `private, no-store`。[評価・データ仕様](20_reit_scoring.md)。

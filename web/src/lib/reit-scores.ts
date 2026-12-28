@@ -70,6 +70,7 @@ export type ReitSummary = {
   ticker: string;
   name: string;
   sector: string;
+  price: number | null;
   price_date: string | null;
   actual_yield: number | null;
   forecast_yield: number | null;
