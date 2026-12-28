@@ -103,4 +103,4 @@ J-REIT の `dividend` は1口当たりの年額（12か月分の会社予想を�
 
 `profile=total|distribution|profitability|finance|nav|valuation`（既定は `total`）。`sector` は用途コード、`min_yield` は確定12か月利回りの下限、`max_floating_ratio`・`max_ltv` は上限（各比率は小数）、`min_coverage` は充足率下限（0〜100）。閾値を指定した指標が欠損の場合は除外する。暫定評価は `rank`、`sector_rank` が `null`。日付指定時は `as_of` 以下で最新の公開版を返す。
 
-応答は `status`、`run`、`items`。未公開は `not_generated` と空配列。ランキングの `items` は順位と要約、詳細・比較の `items` は `summary` と `detail`（カテゴリ・指標内訳・数値と出典・履歴）を持つ。比較の出力順は指定順。明示的に `run_id` を指定すると該当の公開版に固定する。Clerk認証が必要。キャッシュは `private, no-store`。[評価・データ仕様](20_reit_scoring.md)。
+応答は `status`、`run`、`items`。未公開は `not_generated` と空配列。ランキングの `items` は順位と要約。詳細・比較の `items` は `summary` と `detail`（カテゴリ・指標内訳・数値と出典・履歴）を持つ。要約には株価 `price`（円/口、未取得はnull）と価格基準日 `price_date` を含める。比較の出力順は指定順。明示的に `run_id` を指定すると該当の公開版に固定する。Clerk認証が必要。キャッシュは `private, no-store`。[評価・データ仕様](20_reit_scoring.md)。

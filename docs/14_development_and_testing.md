@@ -73,6 +73,7 @@ python3 scripts/test_recommendation_quality_floor.py
 python3 scripts/test_recommendation_tracking.py
 python3 scripts/test_reit_rag.py
 python3 scripts/test_reit_scoring.py
+python3 scripts/test_reit_ranking_price.py
 python3 scripts/test_reit_analysis_redesign.py
 python3 scripts/test_diagnose_cloudflare.py
 python3 scripts/test_reit_workflow_gate.py
