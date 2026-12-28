@@ -20,6 +20,20 @@ class ReitGateTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 select_run("workflow_dispatch", {"inputs": {"mode": mode, "refill_price_date": date}}, REPO, True, self.jobs)
 
+    def test_sync_reit_backfill_dates_require_full_mode_and_valid_range_input(self):
+        event = {"inputs": {"mode": "full", "sync_reit_from": "2025-01-01", "sync_reit_until": "2025-12-31"}}
+        self.assertEqual(select_run("workflow_dispatch", event, REPO, True, self.jobs), (True, "full", ""))
+        cases = [
+            {"mode": "analyze", "sync_reit_from": "2025-01-01"},
+            {"mode": "full", "sync_reit_from": "2025-02-30"},
+            {"mode": "full", "sync_reit_until": "2025-12-31"},
+            {"mode": "full", "sync_reit_until": "$(echo bad)"},
+            {"mode": "full", "sync_reit_from": "2025-12-31", "sync_reit_until": "2025-01-01"},
+        ]
+        for inputs in cases:
+            with self.assertRaises(ValueError):
+                select_run("workflow_dispatch", {"inputs": inputs}, REPO, True, self.jobs)
+
     def test_successful_daily_starts_separate_full_run(self):
         self.assertEqual(select_run("workflow_run", self.event, REPO, True, self.jobs), (True, "full", ""))
         self.jobs.assert_called_once_with(123, 2)

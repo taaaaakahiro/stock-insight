@@ -67,6 +67,12 @@ const MIX: {
   },
 ];
 
+/** 有報で固定と確認できた借入だけの割合。投資法人債・記載なしは分子に入れない */
+export function confirmedFixedRatio(rateMix: ReitDetail["rate_mix"]): number | null {
+  const debt = Object.values(rateMix).reduce((a, b) => a + b, 0);
+  return debt > 0 ? (rateMix.fixed + rateMix.swap_fixed + rateMix.swap_amount_only) / debt : null;
+}
+
 const HATCH =
   "repeating-linear-gradient(45deg, transparent 0 3px, color-mix(in oklch, var(--background) 70%, transparent) 3px 6px)";
 
@@ -124,6 +130,11 @@ function Body({ d }: { d: ReitDetail }) {
   const unreliable = d.checks?.loans === "ずれ" || d.checks?.loans === "明細なし";
   const tiles = [
     { label: "有利子負債", value: oku(debt) },
+    {
+      label: "固定金利の割合（確認分）",
+      value: pct(confirmedFixedRatio(d.rate_mix), 1),
+      sub: "固定明記・スワップ固定（額のみ含む）÷ 有利子負債",
+    },
     {
       label: "1年内に金利が見直される額",
       value: range(oku(d.reprice_1y), oku(d.reprice_1y_max)),

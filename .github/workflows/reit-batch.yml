@@ -16,6 +16,12 @@ on:
       refill_price_date:
         description: "fullのみ: 指定日のREIT株価だけを補完（YYYY-MM-DD、通常は空欄）"
         default: ""
+      sync_reit_from:
+        description: "fullのみ: 定量評価用に補完するREIT有報の開示開始日（YYYY-MM-DD、通常は空欄）"
+        default: ""
+      sync_reit_until:
+        description: "fullのみ: 定量評価用に補完するREIT有報の開示終了日（YYYY-MM-DD、sync_reit_from が必要）"
+        default: ""
       rag_run_id:
         description: "resumeのみ: 入力確定済みのrun_id"
         default: ""
@@ -86,7 +92,15 @@ jobs:
           JQUANTS_API_KEY: ${{ secrets.JQUANTS_API_KEY }}
           REFILL_PRICE_DATE: ${{ inputs.refill_price_date }}
         run: ./batch-cli refill-reit-prices --from "$REFILL_PRICE_DATE" --until "$REFILL_PRICE_DATE"
-      - run: ./batch-cli sync-reit --rate 30 --max-minutes 100 --raw-dir raw
+      - name: Sync REIT filings
+        env:
+          SYNC_REIT_FROM: ${{ inputs.sync_reit_from }}
+          SYNC_REIT_UNTIL: ${{ inputs.sync_reit_until }}
+        run: |
+          args=(--rate 30 --max-minutes 100 --raw-dir raw)
+          if [ -n "$SYNC_REIT_FROM" ]; then args+=(--from "$SYNC_REIT_FROM"); fi
+          if [ -n "$SYNC_REIT_UNTIL" ]; then args+=(--until "$SYNC_REIT_UNTIL"); fi
+          ./batch-cli sync-reit "${args[@]}"
 
   reit-scoring:
     needs: [gate, build, sync-reit]

@@ -234,6 +234,59 @@ fn hash(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
 
+fn reference_eligible(summary: &Value) -> bool {
+    summary["coverage_pct"]
+        .as_u64()
+        .is_some_and(|coverage| coverage >= u64::from(rules::MIN_REFERENCE_COVERAGE))
+        && summary["provisional_reasons"]
+            .as_array()
+            .is_some_and(|reasons| reasons.iter().all(|reason| reason == "low_coverage"))
+}
+
+fn rank_order(rows: &[SnapshotRow], profile: &str, reference: bool) -> Vec<usize> {
+    let mut order: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, row)| {
+            let s = &row.summary;
+            let eligible = if reference {
+                reference_eligible(s)
+            } else {
+                s["rank_eligible"] == true
+            };
+            eligible.then_some(())?;
+            Some((
+                i,
+                s["profiles"][profile].as_f64()?,
+                s["coverage_pct"].as_u64()? as u32,
+                s["ticker"].as_str()?,
+            ))
+        })
+        .collect();
+    order.sort_by(|a, b| rules::rank_cmp((a.1, a.2, a.3), (b.1, b.2, b.3)));
+    order.into_iter().map(|(i, ..)| i).collect()
+}
+
+fn assign_ranks(
+    rows: &mut [SnapshotRow],
+    indexes: Vec<usize>,
+    profile: &str,
+    overall_key: &str,
+    sector_key: &str,
+) {
+    let mut by_sector = BTreeMap::<String, usize>::new();
+    for (i, idx) in indexes.into_iter().enumerate() {
+        let summary = &mut rows[idx].summary;
+        summary[overall_key][profile] = json!(i + 1);
+        let sector = summary["sector"].as_str().unwrap_or("unknown");
+        if sector != "unknown" {
+            let rank = by_sector.entry(sector.to_owned()).or_default();
+            *rank += 1;
+            summary[sector_key][profile] = json!(*rank);
+        }
+    }
+}
+
 fn profile_ranks(rows: &mut [SnapshotRow]) {
     for profile in [
         "total",
@@ -243,33 +296,16 @@ fn profile_ranks(rows: &mut [SnapshotRow]) {
         "nav",
         "valuation",
     ] {
-        let mut order: Vec<_> = rows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, row)| {
-                let s = &row.summary;
-                (s["rank_eligible"] == true).then_some(())?;
-                Some((
-                    i,
-                    s["profiles"][profile].as_f64()?,
-                    s["coverage_pct"].as_u64()? as u32,
-                    s["ticker"].as_str()?,
-                ))
-            })
-            .collect();
-        order.sort_by(|a, b| rules::rank_cmp((a.1, a.2, a.3), (b.1, b.2, b.3)));
-        let indexes: Vec<_> = order.into_iter().map(|(i, ..)| i).collect();
-        let mut by_sector = BTreeMap::<String, usize>::new();
-        for (i, idx) in indexes.into_iter().enumerate() {
-            let summary = &mut rows[idx].summary;
-            summary["ranks"][profile] = json!(i + 1);
-            let sector = summary["sector"].as_str().unwrap_or("unknown");
-            if sector != "unknown" {
-                let rank = by_sector.entry(sector.to_owned()).or_default();
-                *rank += 1;
-                summary["sector_ranks"][profile] = json!(*rank);
-            }
-        }
+        let official = rank_order(rows, profile, false);
+        assign_ranks(rows, official, profile, "ranks", "sector_ranks");
+        let reference = rank_order(rows, profile, true);
+        assign_ranks(
+            rows,
+            reference,
+            profile,
+            "reference_ranks",
+            "reference_sector_ranks",
+        );
     }
 }
 
@@ -331,7 +367,7 @@ fn snapshot(issuers: Vec<Issuer>) -> Vec<SnapshotRow> {
             "actual_yield":lookup("actual_yield"),"forecast_yield":lookup("forecast_yield"),
             "forecast":i.forecast,"ltv":lookup("ltv"),"floating_ratio":lookup("floating_ratio"),
             "risks":warnings,"positives":positives,"weaknesses":weaknesses,
-            "profiles":profiles,"ranks":{},"sector_ranks":{}});
+            "profiles":profiles,"ranks":{},"sector_ranks":{},"reference_ranks":{},"reference_sector_ranks":{}});
         let detail = json!({"categories":categories,"components":components,"values":i.values,"history":i.history});
         SnapshotRow { summary, detail }
     }).collect();
@@ -400,13 +436,17 @@ pub async fn compute(store: &D1Store, day: Date, now: i64) -> Result<(), PortErr
         .iter()
         .filter(|r| r.summary["rank_eligible"] == true)
         .count();
+    let reference = rows
+        .iter()
+        .filter(|r| !r.summary["reference_ranks"]["total"].is_null())
+        .count();
     let mut coverage: Vec<_> = rows
         .iter()
         .filter_map(|row| row.summary["coverage_pct"].as_u64())
         .collect();
     coverage.sort_unstable();
     println!(
-        "reit-scoring: {id} universe={} eligible={eligible} coverage_min_median_max={}/{}/{} tie_break={TIE_BREAK}",
+        "reit-scoring: {id} universe={} eligible={eligible} reference={reference} coverage_min_median_max={}/{}/{} tie_break={TIE_BREAK}",
         rows.len(),coverage[0],coverage[coverage.len()/2],coverage[coverage.len()-1]
     );
     Ok(())
@@ -416,48 +456,107 @@ pub async fn compute(store: &D1Store, day: Date, now: i64) -> Result<(), PortErr
 mod tests {
     use super::*;
 
+    fn test_issuer(
+        ticker: String,
+        sector: &str,
+        metrics: &[&'static str],
+        provisional: Vec<&'static str>,
+    ) -> Issuer {
+        let values = metrics
+            .iter()
+            .map(|&key| {
+                (
+                    key,
+                    inputs::ValueWithSource {
+                        value: 1.0,
+                        valid: true,
+                        sources: vec![],
+                    },
+                )
+            })
+            .collect();
+        Issuer {
+            ticker,
+            name: String::new(),
+            sector: sector.into(),
+            values,
+            provisional,
+            history: vec![],
+            forecast: Value::Null,
+        }
+    }
+
+    fn enabled_metrics() -> Vec<&'static str> {
+        METRICS
+            .iter()
+            .filter(|m| m.enabled)
+            .map(|m| m.key)
+            .collect()
+    }
+
     #[test]
-    fn provisional_issuer_can_benchmark_but_never_receives_a_rank() {
+    fn stale_issuer_can_benchmark_but_receives_no_formal_or_reference_rank() {
+        let metrics = enabled_metrics();
         let issuers: Vec<_> = (0..8)
             .map(|i| {
-                let ticker = format!("89{i:02}");
-                let mut provisional = vec![];
-                if i == 0 {
-                    provisional.push("missing_or_stale_price");
-                }
-                let values = METRICS
-                    .iter()
-                    .filter(|m| m.enabled)
-                    .map(|m| {
-                        (
-                            m.key,
-                            inputs::ValueWithSource {
-                                value: 1.0,
-                                valid: true,
-                                sources: vec![],
-                            },
-                        )
-                    })
-                    .collect();
-                Issuer {
-                    ticker,
-                    name: String::new(),
-                    sector: if i <= 2 { "office" } else { "retail" }.into(),
-                    values,
-                    provisional,
-                    history: vec![],
-                    forecast: Value::Null,
-                }
+                test_issuer(
+                    format!("89{i:02}"),
+                    if i <= 2 { "office" } else { "retail" },
+                    &metrics,
+                    if i == 0 {
+                        vec!["missing_or_stale_price"]
+                    } else {
+                        vec![]
+                    },
+                )
             })
             .collect();
         let rows = snapshot(issuers);
         assert_eq!(rows[0].summary["coverage_pct"], 92);
         assert_eq!(rows[0].summary["rank_eligible"], false);
         assert!(rows[0].summary["ranks"]["total"].is_null());
+        assert!(rows[0].summary["reference_ranks"]["total"].is_null());
         assert_eq!(rows[1].summary["ranks"]["total"], 1);
+        assert_eq!(rows[1].summary["reference_ranks"]["total"], 1);
         assert_eq!(rows[2].summary["sector_ranks"]["total"], 2);
+        assert_eq!(rows[2].summary["reference_sector_ranks"]["total"], 2);
         assert_eq!(rows[3].summary["ranks"]["total"], 3);
         assert_eq!(rows[3].summary["sector_ranks"]["total"], 1);
         assert_eq!(rows[3].summary["ranks"]["distribution"], 3);
+    }
+
+    #[test]
+    fn low_coverage_only_receives_a_reference_rank_but_no_formal_rank() {
+        // 5+6+3+3+3 = 20点。参考順位の下限ちょうどを確認する。
+        let metrics = [
+            "ltv",
+            "floating_ratio",
+            "maturity_24m",
+            "interest_cover",
+            "stress_100",
+        ];
+        let issuers: Vec<_> = (0..8)
+            .map(|i| {
+                test_issuer(
+                    format!("89{i:02}"),
+                    if i <= 2 { "office" } else { "retail" },
+                    &metrics,
+                    vec![],
+                )
+            })
+            .collect();
+        let rows = snapshot(issuers);
+        assert_eq!(rows[0].summary["coverage_pct"], 20);
+        assert_eq!(
+            rows[0].summary["provisional_reasons"],
+            json!(["low_coverage"])
+        );
+        assert_eq!(rows[0].summary["rank_eligible"], false);
+        assert!(rows[0].summary["ranks"]["total"].is_null());
+        assert!(rows[0].summary["sector_ranks"]["total"].is_null());
+        assert_eq!(rows[0].summary["reference_ranks"]["total"], 1);
+        assert_eq!(rows[0].summary["reference_sector_ranks"]["total"], 1);
+        assert_eq!(rows[7].summary["reference_ranks"]["total"], 8);
+        assert_eq!(rows[7].summary["reference_sector_ranks"]["total"], 5);
     }
 }
