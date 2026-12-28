@@ -1,6 +1,7 @@
 //! AIレコメンド（F7）: 日次バッチのあとにルールで候補を絞って3段階の評価を付け、上位 RERANK_POOL 件を
 //! Workers AI に渡し、AI が選んで並べ替えた順に理由を付けさせて保存する。候補外のコード・壊れた分
-//! （理由がない・空など）は捨て、正しい分が MIN_PICKS に届かなければ保存しない。
+//! （理由がない・空など）は捨て、正しい分が1件もなければ保存しない。公開件数に下限はなく、
+//! 10件は上限で、おすすめできる銘柄が少なければ少ない件数で公開する
 
 use crate::screening::{DataStatus, StockRow};
 use crate::PortError;
@@ -99,14 +100,14 @@ pub struct Attempt<'a> {
     pub manual: bool,
 }
 
-pub const RULE_VERSION: &str = "graded-dividend-financial-v6";
+pub const RULE_VERSION: &str = "graded-dividend-financial-v7";
 
 /// AI（Workers AI）。ルールで絞った候補と暫定順位・評価・根拠を渡して、AI が選んで並べ替えた
 /// 銘柄ごとの理由の文章を受け取る。返答の並びが公開順位になる
 pub trait Recommender {
     fn model(&self) -> &str;
     fn prompt_version(&self) -> &str {
-        "explain-grade-financial-v5"
+        "explain-grade-financial-v6"
     }
     fn request(&self, picks: &[Explain]) -> String;
     /// 保存済みの入力を使い、解析に失敗しても応答本文を返す。
@@ -589,8 +590,9 @@ mod tests {
         }
     }
 
-    /// 評価点6・3段階評価「注目」の基準行。財務データはあるが、増配の根拠と
-    /// 配当余力は付けない（quality の dividend は0、earnings は1）。
+    /// 評価点6・3段階評価「注目」の基準行。財務データはあるが、配当余力は付けない
+    /// （quality の dividend は0、earnings は1）。増配の根拠は連続増配2年だけ付ける
+    /// （年平均増配率は付けないので推奨にはならず「注目」のまま）。
     fn base_quality(r: &mut StockRow) {
         use domain::financial_quality::FinancialQuality;
         r.sector33 = Some("情報・通信業".into());
@@ -610,7 +612,7 @@ mod tests {
         r.payout_ratio = None;
         r.no_loss_years = Some(true);
         r.profit_uptrend = None;
-        r.consecutive_increases = None;
+        r.consecutive_increases = Some(2);
         r.dividend_growth = None;
     }
 
@@ -828,18 +830,18 @@ mod tests {
     }
 
     #[test]
-    fn saves_with_exactly_five_candidates_meeting_the_quality_floor() {
+    fn saves_with_exactly_one_candidate_meeting_the_quality_floor() {
         let mut repo = fake(run("succeeded", NOW - 3600), 6);
-        // 1本を評価点5に下げる。6以上はちょうど5件なので保存する。
-        for r in repo.rows.iter_mut().take(1) {
+        // 5本を評価点6未満に下げる。公開件数に下限はないので、6以上が1件だけでも生成して保存する
+        for r in repo.rows.iter_mut().skip(1) {
             r.per = Some(15.0);
             r.financial_quality = None;
             r.profit_uptrend = None;
-            r.consecutive_increases = None;
-            r.dividend_growth = None;
         }
-        let out = block_on(generate(&repo, &echo(), NOW)).unwrap();
-        assert!(matches!(out, Outcome::Saved { .. }), "{out:?}");
+        let ai = echo();
+        let out = block_on(generate(&repo, &ai, NOW)).unwrap();
+        assert!(matches!(out, Outcome::Saved { picks: 1, .. }), "{out:?}");
+        assert_eq!(ai.seen.borrow().len(), 1, "母集団は1件");
         let saved = repo.saved.borrow();
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].2.len(), MIN_PICKS);
@@ -854,8 +856,6 @@ mod tests {
             r.per = Some(15.0);
             r.financial_quality = None;
             r.profit_uptrend = None;
-            r.consecutive_increases = None;
-            r.dividend_growth = None;
         }
         let ai = echo();
         let out = block_on(generate(&repo, &ai, NOW)).unwrap();
@@ -878,15 +878,13 @@ mod tests {
     }
 
     #[test]
-    fn skips_when_fewer_than_five_candidates_meet_the_quality_floor() {
+    fn skips_when_no_candidate_meets_the_quality_floor() {
         let mut repo = fake(run("succeeded", NOW - 3600), 6);
-        // 2本を評価点5以下に下げる。6以上は4本だけなので生成しない。
-        for r in repo.rows.iter_mut().take(2) {
+        // 全件を評価点6未満に下げる。6以上が0件なら生成しない
+        for r in repo.rows.iter_mut() {
             r.per = Some(15.0);
             r.financial_quality = None;
             r.profit_uptrend = None;
-            r.consecutive_increases = None;
-            r.dividend_growth = None;
         }
         let ai = echo();
         let out = block_on(generate(&repo, &ai, NOW)).unwrap();
@@ -894,6 +892,34 @@ mod tests {
         assert!(ai.seen.borrow().is_empty(), "AIを呼ぶ前に止める");
         assert!(repo.attempts.borrow().is_empty(), "beginも呼ばない");
         assert!(repo.saved.borrow().is_empty());
+    }
+
+    #[test]
+    fn candidates_without_a_raise_basis_are_not_in_the_pool() {
+        // 増配の根拠がない銘柄は候補にしない。5000 だけ根拠をなくす
+        let mut repo = fake(run("succeeded", NOW - 3600), 30);
+        repo.rows[0].consecutive_increases = None;
+        // 年平均増配率だけ高くても根拠にはならない
+        repo.rows[1].consecutive_increases = None;
+        repo.rows[1].dividend_growth = Some(0.3);
+        let ai = echo();
+        let out = block_on(generate(&repo, &ai, NOW)).unwrap();
+        assert!(matches!(out, Outcome::Saved { .. }), "{out:?}");
+        assert!(
+            ai.seen
+                .borrow()
+                .iter()
+                .all(|c| c.stock.code != "5000" && c.stock.code != "5001"),
+            "増配の根拠がない銘柄がAIに渡った"
+        );
+        let saved = repo.saved.borrow();
+        assert!(
+            saved[0]
+                .2
+                .iter()
+                .all(|p| p.code != "5000" && p.code != "5001"),
+            "増配の根拠がない銘柄が保存された"
+        );
     }
 
     #[test]
@@ -936,10 +962,19 @@ mod tests {
         assert!(block_on(generate(&repo, &broken, NOW)).is_err());
         assert!(repo.saved.borrow().is_empty());
 
-        // 候補は5件以上でも、AIの有効な答えが MIN_PICKS 未満なら保存しない
-        let few = fake(run("succeeded", NOW - 3600), 6);
+        // 有効な答えが1件もなければ保存しない
+        let none = fake(run("succeeded", NOW - 3600), 6);
+        let empty = FixedAi(vec![]);
+        assert!(block_on(generate(&none, &empty, NOW)).is_err());
+        assert!(none.saved.borrow().is_empty());
+    }
+
+    #[test]
+    fn fewer_than_ten_valid_picks_are_saved_as_is() {
+        // 10件は上限でノルマではない。AI が4件だけ選べば4件で公開する
+        let few = fake(run("succeeded", NOW - 3600), 30);
         let short = FixedAi(
-            ["5000", "5001", "5002", "5003"]
+            ["5000", "5002", "5004", "5006"]
                 .iter()
                 .map(|code| RawPick {
                     code: (*code).into(),
@@ -947,8 +982,9 @@ mod tests {
                 })
                 .collect(),
         );
-        assert!(block_on(generate(&few, &short, NOW)).is_err());
-        assert!(few.saved.borrow().is_empty());
+        let out = block_on(generate(&few, &short, NOW)).unwrap();
+        assert!(matches!(out, Outcome::Saved { picks: 4, .. }), "{out:?}");
+        assert_eq!(few.saved.borrow()[0].2.len(), 4);
     }
 
     #[test]
@@ -1036,7 +1072,9 @@ mod tests {
     fn candidates_ignore_non_stocks() {
         let mut etf = row("1306", 0.02, true);
         etf.kind = "etf".into();
-        let c = candidates_of(&[etf, row("7203", 0.03, true)], &[]);
+        let mut stock = row("7203", 0.03, true);
+        stock.consecutive_increases = Some(2);
+        let c = candidates_of(&[etf, stock], &[]);
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].code, "7203");
     }
