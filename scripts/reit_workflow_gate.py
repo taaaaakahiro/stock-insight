@@ -17,6 +17,17 @@ def select_run(event_name, event, repository, enabled, fetch_jobs):
             if mode != "full" or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", refill_date):
                 raise ValueError("refill_price_date requires full mode and YYYY-MM-DD")
             datetime.date.fromisoformat(refill_date)
+        sync_from = inputs.get("sync_reit_from", "")
+        sync_until = inputs.get("sync_reit_until", "")
+        for name, value in (("sync_reit_from", sync_from), ("sync_reit_until", sync_until)):
+            if value:
+                if mode != "full" or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+                    raise ValueError(f"{name} requires full mode and YYYY-MM-DD")
+                datetime.date.fromisoformat(value)
+        if sync_until and not sync_from:
+            raise ValueError("sync_reit_until requires sync_reit_from")
+        if sync_from and sync_until and sync_from > sync_until:
+            raise ValueError("sync_reit_from must be on or before sync_reit_until")
         if mode not in ("full", "analyze", "resume", "diagnose", "ai-diagnose"):
             raise ValueError("invalid REIT mode")
         if mode == "resume":

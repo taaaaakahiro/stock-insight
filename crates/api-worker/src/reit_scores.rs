@@ -104,10 +104,17 @@ pub async fn rankings(req: Request, ctx: RouteContext<AuthUser>) -> Result<Respo
             && at_most("ltv", max_ltv)
             && at_least("coverage_pct", min_coverage)
     });
-    items.sort_by_key(|r| r["ranks"][profile].as_u64().unwrap_or(u64::MAX));
+    items.sort_by_key(|r| {
+        r["reference_ranks"][profile]
+            .as_u64()
+            .or_else(|| r["ranks"][profile].as_u64())
+            .unwrap_or(u64::MAX)
+    });
     for item in &mut items {
         item["rank"] = item["ranks"][profile].clone();
         item["sector_rank"] = item["sector_ranks"][profile].clone();
+        item["reference_rank"] = item["reference_ranks"][profile].clone();
+        item["reference_sector_rank"] = item["reference_sector_ranks"][profile].clone();
         item["profile_score"] = item["profiles"][profile].clone();
     }
     ok(

@@ -78,7 +78,7 @@ REIT取得・分析・診断は `reit-batch` で実行する。`daily-batch` に
 
 通常はmainの日次workflow成功後に別実行として起動する。その実行の `jquants` が成功していることを確認し、休場日・当日処理済み・probeによるスキップ時は起動しない。REIT専用workflow内で `sync-reit` を実行してから分析へ進む。AIが無効でもREIT取得は行う。
 
-手動ではActionsの `reit-batch` → Run workflow で `mode` を選ぶ。
+手動ではActionsの `reit-batch` → Run workflow で `mode` を選ぶ。`mode=full` では必要に応じて `sync_reit_from`・`sync_reit_until`（いずれも `YYYY-MM-DD`）を指定でき、その開示期間のREIT有報を定量評価の観測値だけ補完する。開始日は終了日以前とする。期間を指定した実行でも日次の同期カーソルと既存の最新要約は更新しない。両方空欄なら通常の続きから取得する。
 
 | mode | 対象 |
 |---|---|
@@ -95,6 +95,8 @@ REIT取得・分析・診断は `reit-batch` で実行する。`daily-batch` に
 gh workflow run reit-batch.yml --ref main -f mode=analyze
 # AI評価から再開
 gh workflow run reit-batch.yml --ref main -f mode=resume -f rag_run_id="入力確定済みのID"
+# 2025年に開示されたREIT有報の定量評価用観測値を補完
+gh workflow run reit-batch.yml --ref main -f mode=full -f sync_reit_from=2025-01-01 -f sync_reit_until=2025-12-31
 ```
 
 AI分析は最初にD1とWorkers AIの接続を検証し、失敗した場合は資料の保存・検索へ進まない。接続診断のログはHTTP状態、エラーコード、リクエスト識別子、REIT保存件数のみ。古い実行の再試行は元のコード・入力を使うため、コード変更後は新しく実行する。
@@ -153,4 +155,4 @@ batch-cli compute --label reitforecast
 - `sync-jq --refill-forecasts` は過去の予想に加え、確定DPUの開示・改訂情報も補完する。J-Quantsの契約で取得できる履歴の範囲を使う。
 - 年額のFFO・利息・NOIをすぐに使うには連続した直近12か月分、FFOの5年CAGRには5年前の12か月分の有報も取り込む。`reit-probe` の `income_observations` で、取得結果とiXBRL内の出典を確認できる。
 - その他の補足資料は [入力契約](20_reit_scoring.md#補足入力の契約) に従って `batch-cli import-reit-observations --from-file <path>` で取り込み、再計算する。
-- 実行ログの対象数・順位対象数・充足率の最小／中央値／最大と、画面またはAPIの銘柄別充足率を確認する。暫定評価は欠損が解消するまで順位対象外。公開前に失敗した場合は、原因を解消して再計算する。前回の公開版は残る。
+- 実行ログの対象数・順位対象数・充足率の最小／中央値／最大と、画面またはAPIの銘柄別充足率を確認する。正式順位は欠損が解消するまで対象外だが、充足率20%以上で鮮度条件を満たす銘柄は参考順位に入る。参考順位の件数もあわせて確認する。公開前に失敗した場合は、原因を解消して再計算する。前回の公開版は残る。

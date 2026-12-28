@@ -52,6 +52,7 @@ jobs:
       - run: python3 scripts/test_reit_rag.py
       - run: python3 scripts/test_reit_scoring.py
       - run: python3 scripts/test_reit_analysis_redesign.py
+      - run: python3 scripts/test_reit_reference_ranking.py
       - run: python3 scripts/test_diagnose_cloudflare.py
       - run: python3 scripts/test_reit_workflow_gate.py
       - run: python3 scripts/test_ui_restructure.py

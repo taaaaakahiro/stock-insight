@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 pub const VERSION: &str = "jreit-v1";
 pub const MIN_PEERS: usize = 8;
 pub const MIN_COVERAGE: u32 = 80;
+pub const MIN_REFERENCE_COVERAGE: u32 = 20;
 pub const PRICE_MAX_AGE: i64 = 10;
 pub const DISCLOSURE_MAX_AGE: i64 = 270;
 pub const CATEGORIES: [(&str, &str); 7] = [
