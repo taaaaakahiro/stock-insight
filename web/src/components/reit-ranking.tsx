@@ -136,7 +136,7 @@ export function ReitRanking() {
     <section className="space-y-4">
       <h2 className="text-xl font-semibold">J-REITランキング</h2>
       <p className="text-sm text-muted-foreground">
-        上場J-REIT全体で採点し、選んだ評価軸の得点率で並べます。絞り込み後も全体順位・同用途内順位は変わりません。
+        上場J-REIT全体で採点し、選んだ評価軸の得点率で並べます。データ補完期間は充足率20%以上で価格・分配・開示が新しい銘柄の参考順位を表示します。
       </p>
       <ReitSectors onSelect={(sector) => set({ sector })} />
       <fieldset className="flex flex-wrap gap-2">
@@ -237,13 +237,14 @@ export function ReitRanking() {
         <>
           <p className="text-sm text-muted-foreground">
             重視する評価：{profiles.find(([key]) => key === data.profile)?.[1]}。
-            同点は丸め前の得点、充足率、証券コード順で決めます。暫定評価は順位の対象外です。
+            同点は丸め前の得点、充足率、証券コード順で決めます。参考順位は採点項目が銘柄ごとに異なることがあるため、充足率と根拠も確認してください。
           </p>
-          {data.items.length > 0 && data.items.every((r) => r.rank == null) && (
-            <p className="rounded border bg-muted/30 px-3 py-2 text-sm">
-              この条件で順位が付く銘柄はありません。暫定評価の数値・根拠は銘柄詳細で確認できます。
-            </p>
-          )}
+          {data.items.length > 0 &&
+            data.items.every((r) => (r.reference_rank ?? r.rank) == null) && (
+              <p className="rounded border bg-muted/30 px-3 py-2 text-sm">
+                この条件で参考順位が付く銘柄はありません。価格・分配・開示が古い銘柄は対象外です。数値・根拠は銘柄詳細で確認できます。
+              </p>
+            )}
           <div className="flex flex-wrap items-center gap-3">
             <Button
               size="sm"
@@ -296,7 +297,7 @@ export function ReitRanking() {
                   <tr>
                     {[
                       "比較",
-                      "全体 / 用途順位",
+                      "全体 / 用途順位（参考）",
                       "銘柄 / 用途",
                       "株価",
                       "確定12か月利回り",
@@ -331,7 +332,8 @@ export function ReitRanking() {
                         />
                       </td>
                       <td className="px-2 py-2 tabular-nums">
-                        {r.rank ?? "—"} / {r.sector_rank ?? "—"}
+                        {r.reference_rank ?? r.rank ?? "—"} /{" "}
+                        {r.reference_sector_rank ?? r.sector_rank ?? "—"}
                       </td>
                       <th scope="row" className="px-2 py-2 font-medium">
                         <a

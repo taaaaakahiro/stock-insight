@@ -86,6 +86,8 @@ export type ReitSummary = {
 export type RankedReit = ReitSummary & {
   rank: number | null;
   sector_rank: number | null;
+  reference_rank: number | null;
+  reference_sector_rank: number | null;
   profile_score: number | null;
 };
 
