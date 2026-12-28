@@ -15,7 +15,7 @@
 
 ### 企業説明
 
-- 有報の「事業の内容」から整形済みの本文を表示する。初期表示は先頭480文字までとし、「すべて表示」で保存済みの先頭3,000文字まで開く。
+- 有報の「事業の内容」から整形済みの本文を、段落と事業名の区切りが分かるように表示する。見出し（例: `3【事業の内容】`）は独立した行、改行で区切られた本文は行ごとの段落、`………………` などの点線で本文へつながれた事業名は事業名と本文を分けて表示する。改行を持たない保存済み本文も、表示時だけ句点（`。`）と点線の区切りで行に分ける。表示時の整形は空白と改行だけにとどめ、語句の追加・削除・言い換えはしない。初期表示は先頭480文字までとし、「すべて表示」で保存済みの先頭3,000文字まで開く。
 - 「事業の内容」が取り込めていない場合は「有価証券報告書の事業内容をまだ取り込んでいません」と表示する。
 - 初版ではAIによる要約・翻案を行わない。後続で追加する場合も、原文抜粋と出典を同じ画面に残す。
 
@@ -41,7 +41,7 @@
 
 ### 企業説明の抽出
 
-既存の `sync-edinet` が type=5 CSV から抜く `DescriptionOfBusiness…TextBlock` を使う。D1 `edinet_docs.business_text` に保存済みの先頭3,000文字をそのまま利用し、追加の外部取得は行わない。
+既存の `sync-edinet` が type=5 CSV から抜く `DescriptionOfBusiness…TextBlock` を使う。D1 `edinet_docs.business_text` に保存済みの先頭3,000文字をそのまま利用し、追加の外部取得は行わない。企業説明に限り、抽出時はtype=5の文章に含まれる改行と、HTMLの段落・改行・表の行を示すタグを改行へ変換して保存する。空白は1つにそろえ、空行は残さない。配当方針など他の文章項目は判定しやすさを優先し、従来どおり空白へ平坦化する。改行を持たない既存データの再取得は必須とせず、画面側の表示整形で読みやすくする。
 
 ### 株主優待の抽出
 
@@ -86,7 +86,7 @@
 | `shareholder_benefit_status` | `present` / `none` / `unknown`。未抽出はNULL |
 | `shareholder_benefit_text` | 特典欄のプレーンテキスト（最大2,000文字） |
 | `segments_json` | 売上構成のJSON。`scope`、`revenue_basis`、`rows`、`unavailable_reason` を持つ |
-| `company_profile_version` | 抽出ルールの版。初版は整数 `1` とし、ルール変更時に増やして再抽出対象を判定する |
+| `company_profile_version` | 株主優待・売上構成の抽出ルールの版。初版は整数 `1` とし、これらのルール変更時に増やして再抽出対象を判定する。企業説明の改行保持は画面側が改行のない保存済み本文にも対応するため、この版の対象外とする |
 
 `segments_json` の行は少なくとも `name`、`type`、`revenue`、`revenue_ratio`、`profit`、`profit_basis` を持つ。金額は円、比率は小数で保存する。`type` は `segment` / `other` とし、合計・調整額は保存しない。`profit_basis` は `operating_income` / `segment_profit` / `ordinary_income` / `profit_before_tax` とし、利益がない行ではnullとする。`unavailable_reason` がある場合は `rows` を空配列とし、`scope` は判明しているときだけ `consolidated` / `non_consolidated`、判明しないときはnullとする。`revenue_basis` は抽出対象が外部顧客売上に固定なので `external_customers` とする。
 
@@ -136,11 +136,11 @@
 - 既存の有報は値がNULLのままなので、マイグレーション適用後に一度だけ再取得する。実装時には `sync-edinet --refetch-company-profile` とworkflow入力 `refetch_company_profile` を追加し、`company_profile_version` がNULLまたは旧版の有報と `fetch_failed` の有報を対象に、時間切れの場合は次回続きを処理する。CLI・workflowへ追加するときは[バッチ運用](13_batch_operations.md)と整合チェックの対象も同時に更新する。
 - type=1 XBRL の追加取得は、有報だけに限定する。半期報告書では売上構成を更新しない。EDINETの呼び出し間隔は既存のレート制御に従う。
 - 株主優待・企業説明の抽出は type=5 CSV が読めた時点で保存し、type=1 の失敗で巻き戻さない。
-- `company_profile_version` は、株主優待と売上構成の抽出が最終状態まで終わったときだけ現在版へ進める。`not_tagged`・`single_segment`・`missing_labels`・`unsupported_standard`・`unreadable` はその版の最終状態とし、`fetch_failed` は通信障害の可能性があるため版を進めず、後続の再取得実行の対象に残す。
+- `company_profile_version` は、株主優待と売上構成の抽出が最終状態まで終わったときだけ現在版へ進める。企業説明の本文整形には使わない。`not_tagged`・`single_segment`・`missing_labels`・`unsupported_standard`・`unreadable` はその版の最終状態とし、`fetch_failed` は通信障害の可能性があるため版を進めず、後続の再取得実行の対象に残す。
 
 ## 非機能要件
 
-- 性能: 銘柄詳細APIでは追加で1行だけ読む。共有キャッシュの対象は変えず、既存の `private, max-age=300` を使う。EDINETの通常取得では株式の新しい有報1件につき type=5 と type=1 の2回を呼び、既存のレート制御を呼び出しごとに適用する。バッチの初回再取得は時間制限付きで分割継続する。
+- 性能: 銘柄詳細APIでは追加で1行だけ読む。共有キャッシュの対象は変えず、既存の `private, max-age=300` を使う。企業説明の行分割はAPI応答済みの最大3,000文字に対するクライアント側の文字列処理で、追加の通信・クエリを発生させない。EDINETの通常取得では株式の新しい有報1件につき type=5 と type=1 の2回を呼び、既存のレート制御を呼び出しごとに適用する。バッチの初回再取得は時間制限付きで分割継続する。
 - セキュリティ: 新しい秘密情報は不要。HTMLをそのまま画面へ描画せず、プレーンテキスト化した値だけを返す。
 - 可用性: EDINET type=1 の障害が配当方針・企業説明・株主優待の更新を止めない。抽出に失敗した項目だけunknownまたはnullにする。
 - 正確性: 「なし」と確認できた場合と、未確認・読み取り失敗を区別する。AI生成文を事実として表示しない。
@@ -157,6 +157,11 @@ Feature: 銘柄詳細の会社概要
     When ユーザーが銘柄詳細を開く
     Then 企業説明・外部顧客売上高の構成比・株主優待の内容と出典日が表示される
 
+  Scenario: 企業説明を段落と事業名の区切りで表示する
+    Given 最新有報の事業内容に見出し・改行・点線で示された事業名がある株式会社がある
+    When ユーザーが銘柄詳細を開く
+    Then 企業説明は原文の語句を変えず、見出し・段落・事業名と本文の区切りが分かる表示になる
+
   Scenario: 株主優待がないと明示されている
     Given 最新有報の特典欄に「該当事項はありません」とある株式会社がある
     When ユーザーが銘柄詳細を開く
@@ -168,7 +173,7 @@ Feature: 銘柄詳細の会社概要
     Then 売上構成は理由つきの空状態になり、企業説明と株主優待は表示される
 ```
 
-加えて、合成CSV・合成XBRLによる抽出テスト（日本基準・IFRS・連結/個別・会社独自メンバー・表つき特典欄・否定文・欠損）と、API JSON・画面表示のテストを行う。Featureファイルは `fixtures/company_profile.feature` に置き、実行側テストを追加するときはCIと[開発・検証](14_development_and_testing.md)へ同じコマンドを記載する。
+加えて、合成CSV・合成XBRLによる抽出テスト（日本基準・IFRS・連結/個別・会社独自メンバー・表つき特典欄・否定文・欠損・事業内容の改行保持）と、API JSON・画面表示のテスト（改行あり本文と改行のない保存済み本文の両方）を行う。Featureファイルは `fixtures/company_profile.feature` に置き、実行側テストを追加するときはCIと[開発・検証](14_development_and_testing.md)へ同じコマンドを記載する。
 
 ## 実装前に確認すること
 

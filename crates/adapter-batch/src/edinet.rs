@@ -7,7 +7,7 @@
 //! （Ocp-Apim-Subscription-Key）だけを受け付ける。クエリと同じ名前の Subscription-Key ヘッダーは 401 になる。
 
 use crate::{http, ixbrl, jquants::code_from_jquants, reit_assets};
-use domain::disclosure::{normalize_text, DocKind, Section};
+use domain::disclosure::{normalize_text, normalize_text_block, DocKind, Section};
 use domain::reit::{
     self, Checks, DebtSchedule, DebtSummary, PortfolioSummary, Property, PropertyTotal, RateMix,
 };
@@ -512,7 +512,11 @@ pub fn sections(rows: &[XbrlRow]) -> Vec<(Section, String)> {
         let Some(section) = Section::from_element(local) else {
             continue;
         };
-        let text = normalize_text(&r.value);
+        let text = if section == Section::Business {
+            normalize_text_block(&r.value)
+        } else {
+            normalize_text(&r.value)
+        };
         let texts = by.entry(section).or_default();
         if !text.is_empty() && !texts.contains(&text) {
             texts.push(text);
@@ -520,7 +524,10 @@ pub fn sections(rows: &[XbrlRow]) -> Vec<(Section, String)> {
     }
     by.into_iter()
         .filter(|(_, t)| !t.is_empty())
-        .map(|(s, t)| (s, t.join(" ")))
+        .map(|(s, t)| {
+            let separator = if s == Section::Business { "\n" } else { " " };
+            (s, t.join(separator))
+        })
         .collect()
 }
 
@@ -636,6 +643,22 @@ mod tests {
     fn error_status_in_list() {
         let body = br#"{"metadata":{"status":"404","message":"Not Found"}}"#;
         assert!(parse_document_list(body, Date::new(2026, 11, 10)).is_err());
+    }
+
+    #[test]
+    fn sections_keep_business_line_breaks() {
+        let rows = vec![XbrlRow {
+            context: "FilingDateInstant".into(),
+            scope: "その他".into(),
+            unit: "".into(),
+            label: "事業の内容 [テキストブロック]".into(),
+            element: "jpcrp_cor:DescriptionOfBusinessTextBlock".into(),
+            value: "3【事業の内容】\n当社グループは、電子部品の販売を行っております。\n電子部品事業………………当社が販売しております。".into(),
+        }];
+        let s = sections(&rows);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].0, Section::Business);
+        assert!(s[0].1.contains("販売を行っております。\n電子部品事業"));
     }
 
     #[test]
