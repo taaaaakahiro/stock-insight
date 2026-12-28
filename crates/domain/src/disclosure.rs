@@ -411,8 +411,8 @@ pub fn normalize_text(raw: &str) -> String {
 
 /// 企業説明のように段落構造を残したい文章向けの整形。
 /// タグを除き、全角の英数字・記号を半角にそろえるのは `normalize_text` と同じだが、
-/// 本文中の改行と HTML の段落・改行・表の行は `\n` として残す。行内の空白は1つにし、
-/// 空行は残さない。
+/// 本文中の改行と HTML の段落・改行・表の行は `\n` として残す。それ以外のタグ境界は
+/// 従来どおり空白として扱う。行内の空白は1つにし、空行は残さない。
 pub fn normalize_text_block(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut in_tag = false;
@@ -437,7 +437,7 @@ pub fn normalize_text_block(raw: &str) -> String {
                     "br" | "p" | "div" | "tr" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
                 ) {
                     out.push('\n');
-                } else if matches!(name.as_str(), "td" | "th") {
+                } else {
                     out.push(' ');
                 }
                 in_tag = false;
@@ -530,6 +530,11 @@ mod tests {
             normalize_text_block("当社グループは、電子部品の販売を行っております。\n\n  電子部品事業………………当社が販売しております。  "),
             "当社グループは、電子部品の販売を行っております。\n電子部品事業………………当社が販売しております。",
             "CSVに入った改行も残し、行内の空白と空行だけは整理する"
+        );
+        assert_eq!(
+            normalize_text_block("<p><span>Data</span><span>Center</span>を運営しています。</p>"),
+            "Data Center を運営しています。",
+            "段落を作らないインラインタグの境界も従来どおり空白として残す"
         );
     }
 

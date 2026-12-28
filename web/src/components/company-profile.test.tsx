@@ -87,6 +87,29 @@ describe("company profile", () => {
     expect(html).toContain("電子部品事業</p><p>当社が販売しております。");
   });
 
+  it("splits multiple dotted segment names in the same extracted paragraph", () => {
+    const lines = businessDisplayLines(
+      "3【事業の内容】\n電子部品事業………………電子部品を販売します。工業薬品事業………………工業薬品を製造します。\n当社グループは2つの事業を営んでおります。なお、事業区分は報告セグメントと同一であります。",
+    );
+    expect(lines).toEqual([
+      { kind: "heading", text: "3【事業の内容】" },
+      {
+        kind: "segment",
+        label: "電子部品事業",
+        text: "電子部品を販売します。",
+      },
+      {
+        kind: "segment",
+        label: "工業薬品事業",
+        text: "工業薬品を製造します。",
+      },
+      {
+        kind: "paragraph",
+        text: "当社グループは2つの事業を営んでおります。なお、事業区分は報告セグメントと同一であります。",
+      },
+    ]);
+  });
+
   it("shows an explicit absence of shareholder benefit as none", () => {
     const html = renderToStaticMarkup(
       <CompanyProfileCard

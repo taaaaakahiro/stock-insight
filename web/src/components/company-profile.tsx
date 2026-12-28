@@ -130,6 +130,21 @@ function splitFlatTextAtSentences(text: string) {
   return lines;
 }
 
+const SEGMENT_LEADER_BODY = "…{4,}|‥{4,}|\\.{6,}";
+const SEGMENT_AT_START = new RegExp(
+  `^([^。…‥.\\s][^。]{0,39}?)(?:${SEGMENT_LEADER_BODY})\\s*(.*)$`,
+);
+const EMBEDDED_SEGMENT = new RegExp(
+  `[。]([」』）)\\]】]*)\\s*([^。…‥.\\s][^。]{0,39}?)((?:${SEGMENT_LEADER_BODY}))`,
+);
+
+function embeddedSegmentStart(text: string) {
+  const match = text.match(EMBEDDED_SEGMENT);
+  if (!match || match.index === undefined) return -1;
+  const [, , label = "", leader = ""] = match;
+  return match.index + match[0].length - label.length - leader.length;
+}
+
 function structuredLine(line: string): BusinessDisplayLine[] {
   if (!line) return [];
   const heading = line.match(/^((?:\d+\s*)?【[^】]+】)\s*(.*)$/);
@@ -138,10 +153,27 @@ function structuredLine(line: string): BusinessDisplayLine[] {
     if (!rest) return [{ kind: "heading", text: headingText }];
     return [{ kind: "heading", text: headingText }, ...structuredLine(rest)];
   }
-  const segment = line.match(/^([^。]{1,40}?)(?:…{4,}|‥{4,}|\.{6,})\s*(.*)$/);
+  const segment = line.match(SEGMENT_AT_START);
   if (segment) {
     const [, label = "", body = ""] = segment;
+    const embeddedAt = embeddedSegmentStart(body);
+    if (embeddedAt >= 0) {
+      return [
+        {
+          kind: "segment",
+          label: label.trim(),
+          text: body.slice(0, embeddedAt).trim(),
+        },
+        ...structuredLine(body.slice(embeddedAt)),
+      ];
+    }
     return [{ kind: "segment", label: label.trim(), text: body.trim() }];
+  }
+  const embeddedAt = embeddedSegmentStart(line);
+  if (embeddedAt > 0) {
+    const before = line.slice(0, embeddedAt).trim();
+    const lines: BusinessDisplayLine[] = before ? [{ kind: "paragraph", text: before }] : [];
+    return [...lines, ...structuredLine(line.slice(embeddedAt))];
   }
   return [{ kind: "paragraph", text: line }];
 }
