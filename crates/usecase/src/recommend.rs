@@ -99,7 +99,7 @@ pub struct Attempt<'a> {
     pub manual: bool,
 }
 
-pub const RULE_VERSION: &str = "graded-dividend-financial-v5";
+pub const RULE_VERSION: &str = "graded-dividend-financial-v6";
 
 /// AI（Workers AI）。ルールで絞った候補と暫定順位・評価・根拠を渡して、AI が選んで並べ替えた
 /// 銘柄ごとの理由の文章を受け取る。返答の並びが公開順位になる
