@@ -8,8 +8,9 @@ import {
   X,
 } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { FilterPanel } from "@/components/filter-panel";
+import { ReitRanking } from "@/components/reit-ranking";
 import { ResultsTable } from "@/components/results-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,12 +27,13 @@ import { useAuthState } from "@/lib/auth";
 import {
   activeConditions,
   type Filters,
+  type FiltersState,
   fromQuery,
   KINDS,
   type Kind,
   metricLabel,
   metricsFor,
-  switchKind,
+  switchKindPreserving,
   toQuery,
 } from "@/lib/filters";
 
@@ -57,9 +59,16 @@ const DEBOUNCE_MS = 300;
 
 export function ScreeningPage() {
   const { getToken } = useAuthState();
-  const [filters, setFilters] = useState<Filters>(() =>
-    fromQuery(new URLSearchParams(window.location.search)),
-  );
+  const [filterState, setFilterState] = useState<FiltersState>(() => ({
+    active: fromQuery(new URLSearchParams(window.location.search)),
+    snapshots: {},
+  }));
+  const filters = filterState.active;
+  const setFilters = (update: SetStateAction<Filters>) =>
+    setFilterState((state) => ({
+      ...state,
+      active: typeof update === "function" ? update(state.active) : update,
+    }));
   const query = useMemo(() => toQuery(filters).toString(), [filters]);
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -72,7 +81,7 @@ export function ScreeningPage() {
   }, [query]);
 
   useEffect(() => {
-    // REIT は J-REITランキングへの案内だけを出し、一覧は取りに行かない
+    // REIT は J-REITランキングを表示し、従来の一覧は取りに行かない
     if (filters.kind === "reit") return;
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => {
@@ -118,7 +127,10 @@ export function ScreeningPage() {
 
   return (
     <div className="flex flex-col gap-4 md:gap-6">
-      <Tabs value={filters.kind} onValueChange={(v) => setFilters((f) => switchKind(f, v as Kind))}>
+      <Tabs
+        value={filters.kind}
+        onValueChange={(v) => setFilterState((state) => switchKindPreserving(state, v as Kind))}
+      >
         <TabsList aria-label="種類">
           {KINDS.map((k) => (
             <TabsTrigger key={k.key} value={k.key}>
@@ -128,7 +140,7 @@ export function ScreeningPage() {
         </TabsList>
       </Tabs>
       {filters.kind === "reit" ? (
-        <ReitGateway />
+        <ReitRanking />
       ) : (
         <div className="grid gap-6 md:grid-cols-[18rem_1fr]">
           {/* PC は横に常に出す。欄の中のスクロールが端でページに抜けないようにする */}
@@ -287,26 +299,6 @@ export function ScreeningPage() {
         </div>
       )}
     </div>
-  );
-}
-
-/** REIT の一覧・絞り込みは J-REITランキングのタブに集約した */
-export function ReitGateway() {
-  return (
-    <section className="rounded-xl border p-6" aria-label="REITの案内">
-      <h2 className="text-sm font-medium">REITは「J-REITランキング」に集約しています</h2>
-      <p className="mt-2 text-sm text-muted-foreground">
-        セクター別の価格動向、用途や数値での絞り込み、定量評価のランキングと銘柄の比較は、J-REITランキングのタブにまとまっています。
-      </p>
-      <Button
-        className="mt-4"
-        onClick={() => {
-          window.location.hash = "reits";
-        }}
-      >
-        J-REITランキングを開く
-      </Button>
-    </section>
   );
 }
 

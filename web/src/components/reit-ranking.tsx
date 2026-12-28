@@ -66,7 +66,7 @@ const filledCount = (f: RankingFilters) =>
 // 入力のたびに API を呼ばないよう、少し待ってから取りに行く
 const DEBOUNCE_MS = 300;
 
-export function ReitRankingPage() {
+export function ReitRanking() {
   const { getToken } = useAuthState();
   const [profile, setProfile] = useState<Profile>("total");
   const [filter, setFilter] = useState<RankingFilters>(EMPTY_FILTERS);

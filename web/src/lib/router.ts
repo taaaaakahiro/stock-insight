@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 // 画面の切り替えは History API だけで行う（ライブラリは使わない）。
-// `/stocks/<コード>` が銘柄の詳細、それ以外はトップ（スクリーニング / ポートフォリオは # で分ける）
+// `/stocks/<コード>` が銘柄の詳細、それ以外はトップ（スクリーニング・ポートフォリオ・AIレコメンドは # で分ける）
 
 const EVENT = "app:navigate";
 

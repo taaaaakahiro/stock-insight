@@ -1,11 +1,23 @@
-Feature: REIT関連機能のJ-REITタブへの集約と、検証用表示の管理者限定
+Feature: REIT関連機能のスクリーニングREITタブへの集約と、検証用表示の管理者限定
   docs/04_basic_design.md の画面仕様に対応する。
 
-  Scenario: スクリーニングのREIT種別はJ-REITランキングへの案内を出す
+  Scenario: J-REITランキングはスクリーニングのREIT種別に表示する
     Given ユーザーがスクリーニングを開いている
     When 銘柄種類で「REIT」を選ぶ
-    Then 一覧は取得せず、J-REITランキングへの案内を表示する
-    And セクター動向はスクリーニングでは表示しない
+    Then 従来の一覧は取得せず、J-REITランキングを表示する
+    And 上位の画面タブにJ-REITランキングは表示しない
+
+  Scenario: 旧J-REITランキングのURLはスクリーニングのREIT種別として開く
+    Given ユーザーが旧 `#reits` のURLを開いている
+    When 画面を初期化する
+    Then `?kind=reit` のスクリーニングに付け替えて開く
+    And 上位の画面タブにJ-REITランキングは表示しない
+
+  Scenario: REITを開いても一覧の条件は保持する
+    Given ユーザーが株式またはETFの一覧に条件を設定している
+    When 銘柄種類で「REIT」を選び、元の種類に戻る
+    Then 条件・並べ替え・ページが復元される
+    And REIT表示中はURLの銘柄種類が `kind=reit` のままである
 
   Scenario: ETFタブは価格・分配金のみと明記する
     Given ユーザーがスクリーニングを開いている
@@ -13,12 +25,12 @@ Feature: REIT関連機能のJ-REITタブへの集約と、検証用表示の管�
     Then 一覧の上に「価格・分配金のみ」の注記を表示する
 
   Scenario: セクター動向からランキングを用途で絞り込む
-    Given ユーザーがJ-REITランキングを開いている
+    Given ユーザーがスクリーニングのREITタブを開いている
     When セクター別の値動きのカードを選ぶ
     Then ランキングをその用途で絞り込んで表示する
 
   Scenario: ランキングの絞り込みはスクリーニングと共通の部品で自動適用する
-    Given ユーザーがJ-REITランキングを開いている
+    Given ユーザーがスクリーニングのREITタブを開いている
     When 用途・数値条件・評価基準日を入力する
     Then 送信ボタンなしに自動で条件を適用する
 

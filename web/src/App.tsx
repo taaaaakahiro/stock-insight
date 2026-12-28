@@ -10,11 +10,11 @@ import { stockCodeFromPath, usePath } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { PortfolioPage } from "@/pages/portfolio-page";
 import { RecommendPage } from "@/pages/recommend-page";
-import { ReitRankingPage } from "@/pages/reit-ranking-page";
 import { ScreeningPage } from "@/pages/screening-page";
 import { StockDetailPage } from "@/pages/stock-detail-page";
 
-type View = "screening" | "portfolio" | "recommend" | "reits";
+type TabView = "screening" | "portfolio" | "recommend";
+type View = TabView | "legacy-reits";
 
 // 画面の切り替えは URL の # に残す（? はスクリーニングの条件が使う）
 const viewFromHash = (): View => {
@@ -25,7 +25,7 @@ const viewFromHash = (): View => {
     case "#themes": // 旧URL。注目テーマはAIレコメンド内に移した
       return "recommend";
     case "#reits":
-      return "reits";
+      return "legacy-reits";
     default:
       return "screening";
   }
@@ -91,7 +91,7 @@ function SignedIn() {
 function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const [view, setView] = useState<View>(viewFromHash);
   const { codes, signaledCount } = usePortfolio();
-  // `/stocks/<コード>` は銘柄の詳細。それ以外はタブ（スクリーニング / ポートフォリオ）
+  // `/stocks/<コード>` は銘柄の詳細。それ以外はタブ（スクリーニング・ポートフォリオ・AIレコメンド）
   const detailCode = stockCodeFromPath(usePath());
 
   useEffect(() => {
@@ -100,7 +100,17 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const go = (v: View) => {
+  // 旧 #reits は独立タブではなく、スクリーニングのREIT種別として開く
+  useEffect(() => {
+    if (view !== "legacy-reits" || detailCode) return;
+    const params = new URLSearchParams(window.location.search);
+    params.set("kind", "reit");
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    setView("screening");
+  }, [view, detailCode]);
+
+  const go = (v: TabView) => {
     setView(v);
     const url = `${window.location.pathname}${window.location.search}${v === "screening" ? "" : `#${v}`}`;
     window.history.replaceState(null, "", url);
@@ -137,7 +147,7 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           <StockDetailPage key={detailCode} code={detailCode} />
         ) : (
           <>
-            <Tabs value={view} onValueChange={(v) => go(v as View)}>
+            <Tabs value={view} onValueChange={(v) => go(v as TabView)}>
               <TabsList
                 aria-label="画面"
                 className="max-w-full justify-start overflow-x-auto [scrollbar-width:none]"
@@ -157,12 +167,10 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
                     </span>
                   )}
                 </TabsTrigger>
-                <TabsTrigger value="reits">J-REITランキング</TabsTrigger>
                 <TabsTrigger value="recommend">AIレコメンド</TabsTrigger>
               </TabsList>
             </Tabs>
             {view === "screening" && <ScreeningPage />}
-            {view === "reits" && <ReitRankingPage />}
             {view === "portfolio" && <PortfolioPage />}
             {view === "recommend" && <RecommendPage me={me} />}
           </>

@@ -402,6 +402,12 @@ export function fromQuery(q: URLSearchParams): Filters {
   return f;
 }
 
+export type FiltersState = {
+  active: Filters;
+  /** 開いている画面の中でだけ使う、種類ごとの退避条件 */
+  snapshots: Partial<Record<Kind, Filters>>;
+};
+
 /** タブを切り替える。そのタブで使えない条件は外す */
 export function switchKind(f: Filters, kind: Kind): Filters {
   const keys = new Set(metricsFor(kind).map((m) => m.key));
@@ -427,6 +433,20 @@ export function switchKind(f: Filters, kind: Kind): Filters {
     sort: sortOk ? f.sort : DEFAULT_FILTERS.sort,
     order: sortOk ? f.order : DEFAULT_FILTERS.order,
     page: 1,
+  };
+}
+
+/**
+ * タブを切り替え、切り替え前の条件を画面内に退避する。
+ * 戻り先に退避済みの条件があればそれを復元し、初めて開く種類では従来どおり使えない条件を外す。
+ */
+export function switchKindPreserving(state: FiltersState, kind: Kind): FiltersState {
+  if (state.active.kind === kind) return state;
+  const snapshots = { ...state.snapshots, [state.active.kind]: state.active };
+  const remembered = state.snapshots[kind];
+  return {
+    active: remembered?.kind === kind ? remembered : switchKind(state.active, kind),
+    snapshots,
   };
 }
 

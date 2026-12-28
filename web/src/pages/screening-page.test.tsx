@@ -1,7 +1,5 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { rankingsParams } from "./reit-ranking-page";
-import { ReitGateway } from "./screening-page";
+import { rankingsParams } from "@/components/reit-ranking";
 
 describe("rankingsParams", () => {
   it("converts percent inputs to ratios and keeps blanks out", () => {
@@ -32,13 +30,5 @@ describe("rankingsParams", () => {
       as_of: "",
     });
     expect(params.toString()).toBe("max_floating_ratio=12");
-  });
-});
-
-describe("ReitGateway", () => {
-  it("shows a link to the J-REIT tab instead of a list", () => {
-    const html = renderToStaticMarkup(<ReitGateway />);
-    expect(html).toContain("J-REITランキング");
-    expect(html).not.toContain("一覧");
   });
 });
