@@ -18,14 +18,16 @@ jobs:
       - name: validate deploy target
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REF: ${{ github.ref }}
+          TARGET_SHA: ${{ github.sha }}
         run: |
-          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
-            echo "::error::deploy-manual must run on main (got ${{ github.ref }})"
+          if [ "$TARGET_REF" != "refs/heads/main" ]; then
+            echo "::error::deploy-manual must run on main (got $TARGET_REF)"
             exit 1
           fi
-          conclusion=$(gh run list --workflow ci.yml --branch main --commit "${{ github.sha }}" --limit 1 --json conclusion --jq '.[0].conclusion // ""')
+          conclusion=$(gh run list --workflow ci.yml --branch main --commit "$TARGET_SHA" --limit 1 --json conclusion --jq '.[0].conclusion // ""')
           if [ "$conclusion" != "success" ]; then
-            echo "::error::ci.yml is not successful for ${{ github.sha }} (got: ${conclusion:-missing})"
+            echo "::error::ci.yml is not successful for $TARGET_SHA (got: ${conclusion:-missing})"
             exit 1
           fi
 

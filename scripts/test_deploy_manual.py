@@ -36,6 +36,15 @@ check(
     "main限定チェックがない",
 )
 check(
+    "refとshaはenv経由でshellへ渡す",
+    "TARGET_REF: ${{ github.ref }}" in workflow
+    and "TARGET_SHA: ${{ github.sha }}" in workflow
+    and 'if [ "$TARGET_REF" != "refs/heads/main" ]' in workflow
+    and '"${{ github.ref }}"' not in workflow
+    and '"${{ github.sha }}"' not in workflow,
+    "workflow式がrun内のshellへ直接展開されている",
+)
+check(
     "対象コミットのCI成功を確認する",
     "gh run list --workflow ci.yml --branch main --commit" in workflow
     and '"success"' in workflow,
