@@ -21,7 +21,7 @@ use usecase::edinet::DocRef;
 use usecase::PortError;
 
 const BASE: &str = "https://api.edinet-fsa.go.jp/api/v2";
-pub const REIT_ASSETS_PARSE_VERSION: i64 = 2;
+pub const REIT_ASSETS_PARSE_VERSION: i64 = 3;
 
 pub struct EdinetClient {
     client: reqwest::Client,

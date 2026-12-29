@@ -80,33 +80,53 @@ fn period_column(rows: &[Vec<String>], period: Date, month_only: bool) -> Option
     columns.next().is_none().then_some(column)
 }
 
+fn investment_unit_cell(cell: &str) -> bool {
+    if matches!(cell, "口" | "(口)") {
+        return true;
+    }
+    let Some(symbol) = cell.strip_suffix('口') else {
+        return false;
+    };
+    let Some(symbol) = symbol.strip_prefix('(').and_then(|s| s.strip_suffix(')')) else {
+        return false;
+    };
+    symbol.chars().count() == 1 && symbol.chars().all(|c| c.is_ascii_alphabetic())
+}
+
 fn issued_units(fund: &[Block], period: Date) -> Option<i64> {
-    same_value(fund.iter().filter_map(|block| {
+    let mut values = vec![];
+    for block in fund {
         let Block::Table(rows, _) = block else {
-            return None;
+            continue;
         };
-        let column = period_column(rows, period, true)?;
-        same_value(rows.iter().filter_map(|row| {
+        let Some(column) = period_column(rows, period, true) else {
+            continue;
+        };
+        for row in rows {
             let labels: Vec<_> = row
-                .get(..column)?
-                .iter()
+                .get(..column)
+                .into_iter()
+                .flatten()
                 .map(|cell| compact(cell))
                 .collect();
-            let label = labels.iter().find(|cell| {
+            let Some(label) = labels.iter().find(|cell| {
                 matches!(
                     cell.split('(').next(),
                     Some("発行済投資口の総口数" | "発行済投資口数" | "発行済投資口総数")
                 )
-            })?;
+            }) else {
+                continue;
+            };
             let in_label = label.contains("(口)");
-            let in_column = labels
-                .iter()
-                .any(|cell| matches!(cell.as_str(), "口" | "(口)"));
-            (in_label || in_column)
-                .then(|| amount(row.get(column)?))
-                .flatten()
-        }))
-    }))
+            let in_column = labels.iter().any(|cell| investment_unit_cell(cell));
+            if in_label || in_column {
+                if let Some(value) = row.get(column).and_then(|cell| amount(cell)) {
+                    values.push(value);
+                }
+            }
+        }
+    }
+    same_value(values.into_iter())
 }
 
 fn monetary_unit(text: &str) -> Option<i64> {
@@ -251,6 +271,53 @@ mod tests {
         assert_eq!(assets.property_book_value, 1_000_000);
         assert_eq!(assets.property_fair_value, 1_400_000);
         assert_eq!(assets.nav_per_unit, Some(120.0));
+    }
+
+    #[test]
+    fn conflicting_issued_units_are_not_adopted_across_tables() {
+        let table = |units: &str| {
+            format!(
+                r#"<table><tr><td>決算年月</td><td>単位</td><td>2026年6月</td></tr>
+                <tr><td>発行済投資口の総口数</td><td>口</td><td>{units}</td></tr></table>"#
+            )
+        };
+        assert_eq!(
+            issued_units(
+                &ixbrl::blocks(&format!("{}{}", table("10,000"), table("10,000"))),
+                PERIOD
+            ),
+            Some(10_000)
+        );
+        assert_eq!(
+            issued_units(
+                &ixbrl::blocks(&format!("{}{}", table("10,000"), table("11,000"))),
+                PERIOD
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn accepts_a_calculation_symbol_in_the_units_cell() {
+        for unit in ["(d) 口", "（ｄ） 口"] {
+            let fund = FUND.replace(">口</td><td>10,000", &format!(">{unit}</td><td>10,000"));
+            assert_eq!(issued_units(&ixbrl::blocks(&fund), PERIOD), Some(10_000));
+        }
+        let fund = FUND.replace(">口</td><td>10,000", ">(d) 口</td><td>10,000");
+        let docs = [("02.htm".into(), FINANCIALS.into())];
+        let assets = extract(
+            &docs,
+            &ixbrl::blocks(&fund),
+            &ixbrl::blocks(ACCOUNTS),
+            PERIOD,
+        )
+        .unwrap();
+        assert_eq!(assets.nav_per_unit, Some(120.0));
+
+        for unit in ["(12) 口", "(ab) 口", "(千) 口", "千口", "(d) 千口"] {
+            let fund = FUND.replace(">口</td><td>10,000", &format!(">{unit}</td><td>10,000"));
+            assert_eq!(issued_units(&ixbrl::blocks(&fund), PERIOD), None);
+        }
     }
 
     #[test]
