@@ -11,7 +11,7 @@
 | 上場銘柄一覧 | JPX `data_j.xlsx` | 日次バッチの最初に全件 | D1 `stocks`（名称・種類・市場・33業種・規模区分） |
 | 祝日 | 内閣府 `syukujitsu.csv` | バッチ起動時 | 休場日判定・レコメンド成績・REITセクター期間の計算 |
 | 書類一覧 | EDINET `GET /api/v2/documents.json?date=YYYY-MM-DD&type=2` | 日付指定で全社分（1日1回）。配当方針取得では有報（`docTypeCode=120`）と半期報告書（`160`）で、CSV があり取下げでないものだけ。訂正（130・170）は使わない | 保存しない（取る書類を選ぶだけ） |
-| 書類 | EDINET `GET /api/v2/documents/<docID>?type=5`。売上構成を読む有報ではコンテキスト・値・ラベルのため `type=1` も使う | 銘柄・種類ごとに最新の1通だけ、まだ持っていないものを取る | 文章: R2 `edinet/<コード>/annual.json.gz`・`semiannual.json.gz`（新しい書類で上書き）。手がかりと会社概要: D1 `edinet_docs`（1銘柄・1種類1行） |
+| 書類 | EDINET `GET /api/v2/documents/<docID>?type=5`。売上構成を読み、株主優待の表構造を保つ有報ではコンテキスト・値・ラベル・本文iXBRLのため `type=1` も使う | 銘柄・種類ごとに最新の1通だけ、まだ持っていないものを取る | 文章: R2 `edinet/<コード>/annual.json.gz`・`semiannual.json.gz`（新しい書類で上書き）。手がかりと会社概要: D1 `edinet_docs`（1銘柄・1種類1行） |
 
 REITの借入・物件は[REIT仕様](09_reit_debt.md)、訂正監査・分析は[REIT分析](17_reit_analysis.md)の別経路で取得する。
 

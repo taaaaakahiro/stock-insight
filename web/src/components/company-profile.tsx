@@ -316,9 +316,80 @@ function ShareholderBenefit({ benefit }: { benefit: CompanyProfile["shareholder_
   );
 }
 
+const BENEFIT_BREAK_BEFORE = new RegExp(
+  [
+    "\\(\\d{1,2}\\)",
+    "[①-⑳]",
+    "[・●◆■□▲△○◎◇◯]",
+    "※",
+    "\\d{1,2}[.)](?=[^\\d\\s])",
+    "\\d[\\d,]*単元\\(\\d[\\d,]*株\\)以上",
+    "中間株主優待",
+    "期末株主優待",
+    "\\(参考情報\\)",
+    "株主に対する特典",
+    "\\d[\\d,]*株(?:以上|[~〜～-])",
+    "\\d+(?=株主優待制度の内容|対象者|贈呈基準)",
+    "\\d+\\s+(?=\\S{0,30}(?:優待|割引|ポイント))",
+    "持株数(?=優待内容)",
+    "保有株式数(?=優待内容|①進呈)",
+    "優待の内容(?=保有株式数)",
+    "発行枚数",
+    "進呈条件",
+    "進呈ポイント数",
+  ].join("|"),
+  "g",
+);
+
+/** 改行を失った株主優待本文を、語句を変えずに行へ分ける。改行済みの本文はそのまま使う */
+export function benefitDisplayText(text: string): string {
+  const normalized = text.replace(/\r\n?/g, "\n").trim();
+  if (!normalized || normalized.includes("\n")) return normalized;
+  const points: number[] = [];
+  for (const match of normalized.matchAll(BENEFIT_BREAK_BEFORE)) {
+    const index = match.index;
+    const token = match[0];
+    if (index === 0) continue;
+    // 数字の途中から始まる一致（10,000株の途中など）は区切りにしない
+    if (/^\d/.test(token) && /[\d,]/.test(normalized.charAt(index - 1))) continue;
+    // 箇条書き・注記の先頭にある株数は、その行の本文として残す
+    if (/^\d/.test(token) && /[・●◆■□▲△○◎◇◯※]\s*$/.test(normalized.slice(0, index))) {
+      continue;
+    }
+    points.push(index);
+  }
+  const lines: string[] = [];
+  let start = 0;
+  for (const point of [...new Set(points)].sort((a, b) => a - b)) {
+    lines.push(normalized.slice(start, point));
+    start = point;
+  }
+  lines.push(normalized.slice(start));
+  return lines
+    .flatMap((line) => splitAtSentences(line))
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+function splitAtSentences(line: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (const match of line.matchAll(/。[」』）)\]】]*/g)) {
+    const end = match.index + match[0].length;
+    if (end < line.length) {
+      out.push(line.slice(start, end));
+      start = end;
+    }
+  }
+  out.push(line.slice(start));
+  return out;
+}
+
 function BenefitText({ text }: { text: string }) {
-  const long = text.length > BENEFIT_INITIAL_CHARS;
-  const shown = long ? `${text.slice(0, BENEFIT_INITIAL_CHARS)}…` : text;
+  const display = benefitDisplayText(text);
+  const long = display.length > BENEFIT_INITIAL_CHARS;
+  const shown = long ? `${display.slice(0, BENEFIT_INITIAL_CHARS)}…` : display;
   return (
     <>
       <p className="whitespace-pre-line text-sm leading-relaxed">{shown}</p>
